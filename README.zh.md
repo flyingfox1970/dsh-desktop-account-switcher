@@ -113,6 +113,7 @@ lib/index.js          # Host：凭据快照、加解密、7 条同源路由、�
 lib/interface.js      # 界面数据的三份条目在 live 与 accounts/<id>/ 之间搬运
 lib/swap-worker.mjs   # 独立进程：等应用退出 → 交换 → 重新拉起 DSH
 lib/client.js         # Client：settings.section 页面 + sidebar.footer.action 账号菜单（React，无构建）
+scripts/release.mjs   # 一键发版：升版 → 提交 → 推送 → npm publish → 校验
 ```
 
 Host 路由（全部 POST + JSON）：
@@ -136,7 +137,14 @@ Host 路由（全部 POST + JSON）：
 npm install dsh-desktop-account-switcher
 ```
 
-发布新版本：
+发布新版本（升版 → 提交 → 推 Gitee → 发 npm → 校验，一条命令）：
+
+```bash
+npm run release            # 默认升 patch；可加 minor / major
+npm run release -- --dry-run   # 只看计划，不动任何东西
+```
+
+不想用脚本时，等价的三条原始命令：
 
 ```bash
 npm version patch                                     # 同一版本号不能重复发布

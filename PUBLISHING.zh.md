@@ -62,6 +62,35 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 
 ## 三、日常发版
 
+一条命令搞定：
+
+```powershell
+npm run release
+```
+
+它依次做：升版本号（默认 patch）→ 提交 → 推 Gitee → 发布 npm → 打出版本校验结果。中途的令牌、动态码由 git / npm 自己弹提示。
+
+需要换升版幅度或带上动态码：
+
+```powershell
+npm run release -- minor          # 1.6.1 → 1.7.0
+npm run release -- major          # 2.0.0
+npm run release -- --otp=123456   # 顺手带动态码
+npm run release -- --dry-run      # 只看计划，不动任何东西
+```
+
+**同一个版本号不能重复发布**，这是 npm 的硬规则；脚本已经替你升版，不用手动改。
+
+脚本失败时怎么收尾：
+
+| 卡在哪 | 现状 | 怎么办 |
+| --- | --- | --- |
+| `git push` 失败 | 版本号与提交已在本地 | 补推：`git push`，再单独跑 `npm publish --registry=https://registry.npmjs.org` |
+| `npm publish` 失败 | 提交已推上去，版本未发布 | 直接重跑 `npm publish ...`；同一版本号仍可发布，不必再升版 |
+| 需要改代码重发 | 该版本号可能已被占用 | 改完再跑一次 `npm run release`（自动升到下一个版本） |
+
+不想用脚本时，等价的原始命令：
+
 ```powershell
 cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
 

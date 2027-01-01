@@ -91,7 +91,14 @@ Published on npm as [`dsh-desktop-account-switcher`](https://www.npmjs.com/packa
 npm install dsh-desktop-account-switcher
 ```
 
-To publish a new version:
+To publish a new version — one command bumps the version, commits, pushes to Gitee, publishes and verifies:
+
+```bash
+npm run release                # patch by default; add minor / major
+npm run release -- --dry-run   # print the plan, change nothing
+```
+
+The manual equivalent, if you prefer:
 
 ```bash
 npm version patch                                     # same version can never be published twice
