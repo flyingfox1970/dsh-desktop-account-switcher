@@ -85,7 +85,7 @@ All routes are same-origin (`/__dsh-desktop-account-switcher/*`) and only answer
 
 ## Publish
 
-Published on npm as [`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher); source lives on [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher), since the shorter `dsh-account-switcher` is taken by another package.
+Published on npm as [`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher); source lives on [GitHub](https://github.com/flyingfox1970/dsh-desktop-account-switcher), mirrored on [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher). The shorter `dsh-account-switcher` is taken by another package.
 
 ```bash
 npm install dsh-desktop-account-switcher

@@ -1,6 +1,6 @@
 {
   "name": "dsh-desktop-account-switcher",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Multi-account switcher for DeepSeek Harness: an Accounts block with avatars inside the official sidebar account menu, one-click switch, and each account keeps its own workspaces and sessions. Credentials stay local. · DSH 多账号切换：官方侧边栏账号菜单里多一段带头像的账号列表，一键切换，每个账号有自己的工作区与会话；凭据只存本机。",
   "type": "module",
   "main": "./lib/index.js",
@@ -37,11 +37,11 @@
   "author": "flyingfox1970 <flyingfox1970@126.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://gitee.com/flyingfox1970/dsh-desktop-account-switcher.git"
+    "url": "git+https://github.com/flyingfox1970/dsh-desktop-account-switcher.git"
   },
-  "homepage": "https://gitee.com/flyingfox1970/dsh-desktop-account-switcher",
+  "homepage": "https://github.com/flyingfox1970/dsh-desktop-account-switcher",
   "bugs": {
-    "url": "https://gitee.com/flyingfox1970/dsh-desktop-account-switcher/issues"
+    "url": "https://github.com/flyingfox1970/dsh-desktop-account-switcher/issues"
   },
   "keywords": [
     "dsh",

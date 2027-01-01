@@ -131,7 +131,7 @@ Host 路由（全部 POST + JSON）：
 
 ## 发布与安装
 
-已在 npm 发布：[`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher)；源码托管在 [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher)（原 `dsh-account-switcher` 已被他人占用，故加 `desktop` 前缀）。
+已在 npm 发布：[`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher)；源码托管在 [GitHub](https://github.com/flyingfox1970/dsh-desktop-account-switcher)，并在 [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher) 同步镜像（原 `dsh-account-switcher` 已被他人占用，故加 `desktop` 前缀）。
 
 ```bash
 npm install dsh-desktop-account-switcher
