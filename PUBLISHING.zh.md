@@ -159,3 +159,38 @@ Gitee 仓库页 → 「发行版」→ 新建发行版 → 版本号 `v<版本>`
 - [ ] 本机用 `link:` 安装后实际点过一遍：账号菜单、切号、重启后界面数据都对
 - [ ] 没有新增任何对外网络请求（本插件的隐私承诺：只与本机同源路由通信）
 - [ ] `README.md` / `README.zh.md` 与当前功能一致（npm 页面上的 README 来自已发布的 tarball，改动后需重新发布才更新）
+
+---
+
+## 八、收录进 DSH 插件市场
+
+市场是**收录制**，没有「推送」接口：往 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin> 提 PR，在仓库根目录加一个 `owner__repo.yml`，CI 通过合并后市场才会显示。
+
+### 硬门槛
+
+- **`url` 必须是 `https://github.com/owner/repo`**：Gitee 仓库不符合格式，所以源码在 Gitee 的插件目前无法被收录
+- 仓库的 `package.json` 必须声明 `dsh.bundle`（只有 `dsh.client` 会被拒；本项目已满足）
+- 一个 PR 最多 3 条条目
+- `description.en` / `description.zh` 必须存在、单行；含 `: `（冒号加空格）时要加引号
+- 文件名必须由 `url` 推出：`owner__repo.yml`，monorepo 子包用 `owner__repo--packages-x.yml`
+
+### 本项目的草稿
+
+[`catalog/flyingfox1970__dsh-desktop-account-switcher.yml`](./catalog/flyingfox1970__dsh-desktop-account-switcher.yml) 已按格式写好。等 GitHub 仓库真实存在后：
+
+1. 确认仓库地址与 `url` 一致（用户名/仓库名不同就改这两处，并同步改文件名）
+2. Fork `awesome-dsh-plugin`，把该文件放到仓库根目录
+3. 提 PR，等 CI 校验
+4. 合并后市场下次拉目录即可搜到
+
+### 一个容易漏的关联
+
+列出条目后，想让 npm 下载量关联到卡片上，已发布包的 `package.json` **`repository` 必须指回被收录的那个仓库**。本项目现在指向 Gitee，所以改到 GitHub 收录时要同步改 `repository` 并重新发版（不影响安装，只影响下载量展示）。
+
+### 不等收录也能装
+
+```powershell
+dsh plugin --profile desktop add dsh-desktop-account-switcher@1.6.0
+```
+
+`dsh plugin add` 不会安装 24 小时内发布的版本（pnpm 会落到更旧的版本），所以刚发布时要写死版本号。
