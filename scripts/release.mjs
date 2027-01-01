@@ -11,7 +11,8 @@
 // 2FA 动态码与 Gitee 令牌都由 git / npm 自己交互索取，脚本不接触凭据。
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 
 const REGISTRY = 'https://registry.npmjs.org'
 
@@ -98,7 +99,11 @@ writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`)
 say(`版本号已改为 ${nextVersion}`)
 
 run('git', ['add', '-A'])
-run('git', ['commit', '-m', `chore: release v${nextVersion}`])
+/* 提交信息带空格，shell 模式下会被 Windows 拆成多个参数，改用文件传。 */
+const messageFile = path.join('.git', 'RELEASE_MSG')
+writeFileSync(messageFile, `chore: release v${nextVersion}\n`)
+run('git', ['commit', '-F', messageFile])
+rmSync(messageFile, { force: true })
 
 /* ---------- 推送 ---------- */
 
