@@ -1,0 +1,6 @@
+# dsh-desktop-account-switcher: keep several DeepSeek accounts and switch in one click.
+# Inserted by the plugin manager (bundle patch); `id` must match the plugin's
+# exported `name` in lib/index.js.
+- insert:
+    - id: dsh-desktop-account-switcher
+      name: 'dsh-desktop-account-switcher'

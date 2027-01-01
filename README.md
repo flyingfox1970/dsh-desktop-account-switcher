@@ -1,0 +1,102 @@
+# dsh-desktop-account-switcher
+
+Multi-account switcher for the DeepSeek Harness desktop app. Keep several DeepSeek accounts as encrypted snapshots and switch with one click — no browser sign-in round-trip every time.
+
+[中文说明](README.zh.md)
+
+- Snapshots live in `~/.dsh/account-switcher/accounts.json`, encrypted with AES-256-GCM; the key is kept in DSH's own credential store (no second plaintext copy)
+- Switching rewrites the `deepseek-account-platform/default` grant record; the account service watches `credentials/record-updated`, so the signed-in account changes **immediately**
+- **Every account keeps its own interface**: workspaces, the session list and the conversations themselves (`storages/workspace.json`, `storages/session_projcache/`, `sessions/`) are stored per account and moved in place on a switch. DSH holds those records in memory for the life of the process, so the switch closes the app and reopens it on the target account's data
+- The account list lives inside the official sidebar account menu: one extra "Accounts" block on top, each row with the account's avatar and display name, the signed-in account ticked
+- Avatars and names are copied from the profile the official account page already loaded at save time (the active row also follows the live profile); the plugin issues no request for them
+- The renderer only ever sees name / avatar URL / active flag — never the token
+- Chinese and English copy, following the DSH language setting
+
+## Install
+
+From the plugin market: search for `account switcher`.
+
+Local development (link):
+
+```jsonc
+// ~/.dsh/profiles/desktop/package.json
+{
+  "dependencies": { "dsh-desktop-account-switcher": "link:D:/path/to/dsh-desktop-account-switcher" },
+  "dsh": { "profile": { "bundles": ["…existing bundles", "dsh-desktop-account-switcher"] } }
+}
+```
+
+Run `pnpm install` in the profile directory and restart DSH. The plugin registers an **Account switcher** page under Settings and adds an "Accounts" block to the official sidebar account menu.
+
+## Use
+
+### The account menu (recommended)
+
+Click the account avatar at the bottom-left of the sidebar; the official menu gains an "Accounts" block on top:
+
+| Row | Effect |
+| --- | --- |
+| Account list | Avatar + display name, the active account carries a ✓; clicking another switches, and the app restarts with that account's workspaces and sessions |
+| Save this sign-in | Shown while the current sign-in is not saved yet; the name defaults to the profile's display name |
+| More accounts… | Expands a management view inside the menu: rename / delete, `‹` goes back |
+| Settings / Feedback / Sign out | The official rows, untouched |
+
+Rename and delete live under Settings → **Account switcher** (reachable through the menu's own Settings row).
+
+### Settings page
+
+1. Sign in to an account in DSH as usual
+2. Open Settings → **Account switcher**, name it, press **Save account**
+3. For a second account: **Sign out** → sign in with the other account → save again
+4. Press **Switch** on any row; the app restarts and opens that account's interface
+
+The first time this version runs it binds the sessions already on disk to the account signed in at that moment, so nothing existing is lost: other accounts start from an empty workspace.
+
+## Data & privacy
+
+| Item | Location |
+| --- | --- |
+| Account snapshots (with tokens) | `~/.dsh/account-switcher/accounts.json` (AES-256-GCM) |
+| Snapshot key | credential record `dsh-desktop-account-switcher/vault-key`; falls back to `vault.key` (0600) in the same directory |
+| Per-account interface data | `~/.dsh/account-switcher/interface/<accountId>/` — that account's `workspace.json`, `session_projcache/` and `sessions/` while another account is active |
+| Which account owns the live data | `~/.dsh/account-switcher/interface.json` (account id only) |
+| Active sign-in | `deepseek-account-platform/default`, owned by `@deepseek-ai/dsh-deepseek-account` |
+
+The per-account entries stay plain, exactly as DSH itself stores them — the plugin only decides which set is mounted under `~/.dsh`. Settings, installed plugins, model configuration, attachments and schedules remain shared across accounts.
+
+All routes are same-origin (`/__dsh-desktop-account-switcher/*`) and only answer the local renderer; the plugin makes no outbound network calls.
+
+## Options
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `dataDir` | `~/.dsh/account-switcher` | snapshot directory, overridable via `config` in `cordis.patch.yml` |
+
+## Limitations
+
+- **The account block is injected at runtime**: the official `settings.launcher` is a single-occupant slot whose rows are hard-coded in the official package, so no plugin extension point exists. The block is mounted into the official popup when it opens; if a future build changes the trigger/popup markers the injection backs off and a standalone "Switch account" row returns at the sidebar foot.
+- **A switch restarts the app** (a few seconds): DSH keeps the workspace registry and session list in memory and offers no hot reload, so the interface data can only be exchanged while the process is down. A detached worker waits for the app to exit (force-ending it by image name if it ignores the request for a minute), swaps the three entries, and starts DSH again.
+- One account is signed in at a time: a switch replaces credentials, it does not multiplex sessions
+- A running agent task is interrupted by the restart — switch between long tasks
+- If the server invalidates a token, that snapshot lands signed-out — sign in again and re-save it
+- The device identity record (`deepseek-account-platform/device`) is shared on purpose and never swapped
+- Deleting an account also deletes its interface data; that account's sessions are gone with it
+- **Verified on Windows only**: stopping the app (ending the Electron main process) and starting it again follow Windows behaviour, and the `taskkill` fallback is Windows-specific; the same path should work on macOS / Linux but has not been tested there
+
+## Publish
+
+The name `dsh-desktop-account-switcher` is available on npm (the shorter `dsh-account-switcher` is taken by another package).
+
+```bash
+npm login                                            # publishing needs your own credential
+npm publish --registry=https://registry.npmjs.org     # mirrors (npmmirror etc.) are read-only
+```
+
+- Keywords already include `dsh-plugin` / `dsh-desktop`; the market indexes by npm package
+- `dsh.bundle.patch` and `dsh.client` are declared in `package.json`, so a market install lands in the profile's bundles
+- Fill in `repository` and `author` (`Name <email>`) before publishing so the market page can show them; add `icon` if the market asks for one
+- Bump the version to publish an update; run `npm pack --dry-run` first to check the tarball (should only hold `lib/`, `cordis.patch.yml`, both READMEs and LICENSE)
+
+## License
+
+MIT
