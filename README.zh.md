@@ -128,19 +128,23 @@ Host 路由（全部 POST + JSON）：
 
 排查用的过程日志写在 `~/.dsh/account-switcher/interface.log`（只在切号与缺少依赖时追加）。
 
-## 发布到插件市场
+## 发布与安装
 
-包名 `dsh-desktop-account-switcher` 已在 npm 上确认可用（原 `dsh-account-switcher` 已被他人占用）。
+已在 npm 发布：[`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher)；源码托管在 [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher)（原 `dsh-account-switcher` 已被他人占用，故加 `desktop` 前缀）。
 
 ```bash
-npm login                                            # 发布必须本人登录
-npm publish --registry=https://registry.npmjs.org     # 镜像源（npmmirror 等）只能读，不能发布
+npm install dsh-desktop-account-switcher
 ```
 
-- 关键词已含 `dsh-plugin` / `dsh-desktop`，市场按 npm 包检索
-- `dsh.bundle.patch` 与 `dsh.client` 契约已在 `package.json` 里声明，市场安装后直接进 profile 的 bundles
-- 发布前把 `repository`（仓库地址）与 `author`（`名字 <邮箱>`）补上，市场页会展示；`icon` 若市场要求再补
-- 改版本号后再发即更新；`npm pack --dry-run` 可先确认打包内容（应只含 `lib/`、`cordis.patch.yml`、双语 README、LICENSE）
+发布新版本：
+
+```bash
+npm version patch                                     # 同一版本号不能重复发布
+git push
+npm publish --registry=https://registry.npmjs.org --otp=动态码   # 镜像源只能读；账号强制 2FA
+```
+
+完整流程（Gitee 2FA 与私人令牌、npm 2FA、报错对照表、发布前自检清单）见 [PUBLISHING.zh.md](./PUBLISHING.zh.md)。
 
 ## License
 

@@ -85,17 +85,21 @@ All routes are same-origin (`/__dsh-desktop-account-switcher/*`) and only answer
 
 ## Publish
 
-The name `dsh-desktop-account-switcher` is available on npm (the shorter `dsh-account-switcher` is taken by another package).
+Published on npm as [`dsh-desktop-account-switcher`](https://www.npmjs.com/package/dsh-desktop-account-switcher); source lives on [Gitee](https://gitee.com/flyingfox1970/dsh-desktop-account-switcher), since the shorter `dsh-account-switcher` is taken by another package.
 
 ```bash
-npm login                                            # publishing needs your own credential
-npm publish --registry=https://registry.npmjs.org     # mirrors (npmmirror etc.) are read-only
+npm install dsh-desktop-account-switcher
 ```
 
-- Keywords already include `dsh-plugin` / `dsh-desktop`; the market indexes by npm package
-- `dsh.bundle.patch` and `dsh.client` are declared in `package.json`, so a market install lands in the profile's bundles
-- Fill in `repository` and `author` (`Name <email>`) before publishing so the market page can show them; add `icon` if the market asks for one
-- Bump the version to publish an update; run `npm pack --dry-run` first to check the tarball (should only hold `lib/`, `cordis.patch.yml`, both READMEs and LICENSE)
+To publish a new version:
+
+```bash
+npm version patch                                     # same version can never be published twice
+git push
+npm publish --registry=https://registry.npmjs.org --otp=<6-digit code>   # mirrors are read-only; the account has 2FA
+```
+
+Full walkthrough — Gitee 2FA and personal access tokens, npm 2FA, and an error lookup table — is in [PUBLISHING.zh.md](./PUBLISHING.zh.md) (Chinese).
 
 ## License
 

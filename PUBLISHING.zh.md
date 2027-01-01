@@ -1,0 +1,132 @@
+# 发布指南：Gitee 源码 + npm 包
+
+这个项目用两个地方，分工不同：
+
+| 位置 | 作用 |
+| --- | --- |
+| Gitee 仓库 | 源码、Issue、发行版附件（`.tgz`） |
+| npm | 真正的分发渠道，**DSH 插件市场按 npm 包检索** |
+
+所以「发布插件作品」= 推 Gitee（源码）+ `npm publish`（上架）。只推 Gitee 市场里搜不到。
+
+---
+
+## 一、一次性准备
+
+### Gitee
+
+1. **公开仓库需要账号安全评级达标**：在 设置 → 双因素认证 里开启 TOTP，或绑定可靠的第三方账号（QQ / 微信 / 钉钉等）。不开会看到「账号安全评级较低，发布公开内容前请完成 2FA 设置」。
+2. **HTTPS 推送必须用私人令牌，不能用登录密码**：
+   头像 → 设置 → 私人访问令牌 → 生成新令牌 → 权限勾 `projects` → 提交 → **立刻复制**（只显示一次）。
+   密码框里粘的就是这串令牌。
+
+### npm
+
+1. 在 <https://www.npmjs.com/signup> 注册并完成邮箱验证。
+2. 建议把 2FA 设为 **Authorization and writes**（授权与写入）：<https://www.npmjs.com/settings/~/tfa>。
+   设为「仅授权」时，发布这一步可能直接被拒。
+3. 发布时每次都要输入一次动态码，这是 npm 的强制要求，不能跳过，也不允许用「绕过 2FA 的令牌」代替。
+
+---
+
+## 二、首次发布
+
+在项目目录执行（PowerShell）：
+
+```powershell
+cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
+
+# 1. 确认要提交的内容
+git status
+
+# 2. 提交
+git add -A
+git commit -m "feat: 首次发布"
+
+# 3. 关联远端（只需一次；已存在则跳过）
+git remote add origin https://gitee.com/flyingfox1970/dsh-desktop-account-switcher.git
+
+# 4. 推送（用户名填 Gitee 用户名，密码填私人令牌）
+git push -u origin master
+
+# 5. 登录 npm（用户名 → 密码 → 邮箱 → 动态码）
+npm login --auth-type=legacy --registry=https://registry.npmjs.org
+
+# 6. 发布（动态码先准备好，30 秒一变）
+npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
+```
+
+`--registry` 不能省：本机默认 registry 是 `registry.npmmirror.com`，那是只读镜像，`npm publish` 会失败。
+
+---
+
+## 三、日常发版
+
+```powershell
+cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
+
+npm version patch          # 升版本号：1.6.0 → 1.6.1（改成 minor/major 按需）
+git add -A
+git commit -m "chore: release v1.6.1"
+git push
+
+npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
+```
+
+**同一个版本号不能重复发布**，这是 npm 的硬规则。每次发布前必须先升版本号。
+
+---
+
+## 四、发布后校验
+
+```powershell
+# 版本号与 latest 标签
+npm view dsh-desktop-account-switcher dist-tags --json --registry=https://registry.npmjs.org
+
+# 实际安装一遍（在临时目录，别污染项目）
+mkdir C:\Temp\das-check; cd C:\Temp\das-check
+npm init -y
+npm install dsh-desktop-account-switcher --registry=https://registry.npmjs.org
+npm ls dsh-desktop-account-switcher --depth=0
+```
+
+装到的版本应等于你刚发布的版本，`node_modules\dsh-desktop-account-switcher\lib` 下应有 4 个文件。
+
+DSH 插件市场有索引缓存，刚发布后搜不到属正常，等一段时间再搜 `account switcher` 或 `多账号`。
+
+---
+
+## 五、报错对照表
+
+| 报错 | 原因 | 处理 |
+| --- | --- | --- |
+| `Two-factor authentication (2FA) is enabled ... use a personal access token` + `403` | Gitee 推送的密码填的是登录密码 | 密码处填私人令牌 |
+| `error: remote origin already exists` | 远端已添加过 | 忽略；要改地址用 `git remote set-url origin <url>` |
+| `ENOENT ... package.json` | 跑命令的目录不对（常见于停在 `C:\WINDOWS\system32`） | `cd` 到项目目录再执行 |
+| `403 Forbidden - PUT ... Two-factor authentication or granular access token ... required` | 发布没带动态码 | 命令加 `--otp=当前6位码` |
+| `You cannot publish over the previously published versions` | 版本号没升 | `npm version patch` 后重发 |
+| `npm view` 显示出 `0.0.0-stage` | npm 给新包自动生成的引导占位版本 + 本地缓存延迟 | 等一两分钟或 `--prefer-online`；以 `dist-tags.latest` 为准 |
+| `404 Not Found - PUT ...` / `403 ... not authorized to publish` | 包名被占用或不属于你 | 换 `name` |
+| 动态码一直提示错误 | 手机时间未同步 | 手机开启「自动设置时间」 |
+
+---
+
+## 六、可选的 Gitee 发行版
+
+给不想用 npm 的人手工安装：
+
+```powershell
+npm pack    # 生成 dsh-desktop-account-switcher-<版本>.tgz
+```
+
+Gitee 仓库页 → 「发行版」→ 新建发行版 → 版本号 `v<版本>` → 上传那个 `.tgz` 作为附件 → 发布。
+
+---
+
+## 七、发布前自检清单
+
+- [ ] 版本号已升（未升会被 npm 拒绝）
+- [ ] `npm pack --dry-run` 打出的文件数正确（当前 9 个），没有把 `node_modules`、临时文件打进去
+- [ ] 本机用 `link:` 安装后实际点过一遍：账号菜单、切号、重启后界面数据都对
+- [ ] 没有新增任何对外网络请求（本插件的隐私承诺：只与本机同源路由通信）
+- [ ] `README.md` / `README.zh.md` 与当前功能一致（npm 页面上的 README 来自已发布的 tarball，改动后需重新发布才更新）
