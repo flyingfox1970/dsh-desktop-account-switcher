@@ -102,8 +102,15 @@ run('git', ['commit', '-m', `chore: release v${nextVersion}`])
 
 /* ---------- 推送 ---------- */
 
-say('推送到 Gitee（需要时输入用户名 + 私人令牌）')
-run('git', ['push'])
+say('推送到 Gitee（SSH 方式无需输入；HTTPS 方式需要用户名 + 私人令牌）')
+const pushed = spawnSync('git', ['push'], { stdio: 'inherit', shell: process.platform === 'win32' })
+if (pushed.status !== 0) {
+  fail(
+    '推送失败。常见两种原因：\n' +
+      '  · 报 403 且不弹密码框 —— Gitee 对匿名推送直接拒绝，改用：git -c credential.helper= push（然后输入令牌）\n' +
+      '  · 报 Permission denied (publickey) —— 公钥还没加到 Gitee，或私钥路径不对，见 PUBLISHING.zh.md'
+  )
+}
 
 /* ---------- 发布 ---------- */
 

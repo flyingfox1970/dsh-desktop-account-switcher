@@ -20,6 +20,21 @@
    头像 → 设置 → 私人访问令牌 → 生成新令牌 → 权限勾 `projects` → 提交 → **立刻复制**（只显示一次）。
    密码框里粘的就是这串令牌。
 
+3. **推荐改用 SSH，彻底免掉令牌**：
+
+   ```powershell
+   ssh-keygen -t ed25519 -C "flyingfox1970@126.com" -f $HOME\.ssh\gitee_ed25519 -N '""'
+   ```
+
+   把 `$HOME\.ssh\gitee_ed25519.pub` 的内容整行贴到 <https://gitee.com/profile/ssh-keys>，然后改远端：
+
+   ```powershell
+   git remote set-url origin git@gitee.com:flyingfox1970/dsh-desktop-account-switcher.git
+   git config core.sshCommand "ssh -i C:/Users/flyin/.ssh/gitee_ed25519 -o IdentitiesOnly=yes"
+   ```
+
+   验证：`ssh -i $HOME\.ssh\gitee_ed25519 -T git@gitee.com`，看到 `Hi flyingfox1970! You've successfully authenticated` 即成功，之后 `git push` 不再问密码。
+
 ### npm
 
 1. 在 <https://www.npmjs.com/signup> 注册并完成邮箱验证。
@@ -130,6 +145,8 @@ DSH 插件市场有索引缓存，刚发布后搜不到属正常，等一段时�
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
 | `Two-factor authentication (2FA) is enabled ... use a personal access token` + `403` | Gitee 推送的密码填的是登录密码 | 密码处填私人令牌 |
+| `git push` **静默**返回 403、**根本不弹密码框** | Gitee 对匿名推送直接回 403（不是 401），Git 收不到「需要认证」信号，永远不提示 | 强制绕过凭据助手：`git -c credential.helper= push`；或改用 SSH |
+| `Permission denied (publickey)` | 公钥没加到 Gitee，或私钥路径不对 | 上传 `~/.ssh/gitee_ed25519.pub`，并用 `git config core.sshCommand "ssh -i <私钥绝对路径> -o IdentitiesOnly=yes"` 指定私钥 |
 | `error: remote origin already exists` | 远端已添加过 | 忽略；要改地址用 `git remote set-url origin <url>` |
 | `ENOENT ... package.json` | 跑命令的目录不对（常见于停在 `C:\WINDOWS\system32`） | `cd` 到项目目录再执行 |
 | `403 Forbidden - PUT ... Two-factor authentication or granular access token ... required` | 发布没带动态码 | 命令加 `--otp=当前6位码` |
