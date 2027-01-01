@@ -211,3 +211,26 @@ dsh plugin --profile desktop add dsh-desktop-account-switcher@1.6.0
 ```
 
 `dsh plugin add` 不会安装 24 小时内发布的版本（pnpm 会落到更旧的版本），所以刚发布时要写死版本号。
+
+### 自建目录源（绕过 GitHub 限制）
+
+DSH 插件市场支持用户手动添加目录（最多 8 个），入口在市场的「添加目录」。本项目已备好目录文件 [`catalog/market.json`](./catalog/market.json)，公网地址：
+
+```
+https://gitee.com/flyingfox1970/dsh-desktop-account-switcher/raw/master/catalog/market.json
+```
+
+别人在市场里填这个地址后，就能看到本插件并一键安装。结构说明（对应 `dshmarket` 的简易格式，不带 `format` 字段）：
+
+| 字段 | 要求 |
+| --- | --- |
+| `plugins[].name` | 必填，包名 |
+| `plugins[].url` | 必填，`https?://` 开头的地址 |
+| `plugins[].category` | 必填，字符串或数组，非空 |
+| `plugins[].npm` | 可选，npm 包名（写了市场才能按下载量排序） |
+| `plugins[].install` | 可选，安装用的 spec，默认取 `npm` 或 `name` |
+| `plugins[].description` | 可选，字符串或 `{ zh, en }` |
+| `plugins[].screenshots` | 可选，只接受 `https://` 开头的图片，最多 6 张 |
+| 顶层 `categories` | 可选，`{ id: 名称 }`，给分类显示友好名 |
+
+本项目已用 `dshmarket` 自身的加载器（`probeCatalog`）验证过：`status: ok`、`count: 1`、`skipped: 0`。改完这个文件记得推送到 `master`，`raw` 地址才会生效。
