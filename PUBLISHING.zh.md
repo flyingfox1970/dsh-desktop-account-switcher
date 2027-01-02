@@ -138,7 +138,8 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 1. 选升版幅度（patch / minor / major），面板会实时显示「1.6.3 → 1.6.4」；
 2. 在验证器里抄 6 位动态码填进去（留空也能跑，但 npm 多半会失败）；
 3. 点「开始发布」，七步状态逐个亮起，日志实时滚动；
-4. 任意一步失败会停在那里，点「重试这一步」只重跑失败的那一步，不会重复升版。
+4. 任意一步失败会停在那里，点「重试这一步」只重跑失败的那一步，不会重复升版；
+5. 「推送到插件市场」是独立按钮：生成收录条目、复制到剪贴板、打开预填好的 GitHub 提交页（见第八节）。
 
 面板复用本机已有的 Electron（优先仓库内 `node_modules/electron`，否则用 `C:\Users\flyin\Apps\TaskbarHub\node_modules\electron`）。两处都没有时执行 `npm i -D electron`。所有动作都在本机子进程里执行，不联网除 git / npm 本身。
 
@@ -270,7 +271,17 @@ Gitee 仓库页 → 「发行版」→ 新建发行版 → 版本号 `v<版本>`
 
 ### 本项目的草稿
 
-[`catalog/flyingfox1970__dsh-desktop-account-switcher.yml`](./catalog/flyingfox1970__dsh-desktop-account-switcher.yml) 已按格式写好。等 GitHub 仓库真实存在后：
+[`catalog/flyingfox1970__dsh-desktop-account-switcher.yml`](./catalog/flyingfox1970__dsh-desktop-account-switcher.yml) 已按格式写好。
+
+发布面板上有个「推送到插件市场」按钮，做的就是把这条路走顺：
+
+1. 从 `package.json` 的 `repository` 推出 GitHub 地址，重新生成 `owner__repo.yml`，并同步仓库里的草稿（地址或名称变了会自动改，文件名跟着 url 走）；
+2. 条目内容写进剪贴板；
+3. 浏览器打开 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin> 的「新建文件」页，文件名与内容都已预填，你确认后提交即可。
+
+按钮不碰 GitHub 写权限，所以本机不需要保存任何令牌；要自动化到「一键开 PR」的话，得额外的 GitHub 令牌，目前没做。
+
+手工流程同样可行：
 
 1. 确认仓库地址与 `url` 一致（用户名/仓库名不同就改这两处，并同步改文件名）
 2. Fork `awesome-dsh-plugin`，把该文件放到仓库根目录

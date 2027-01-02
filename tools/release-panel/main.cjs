@@ -3,9 +3,9 @@
 // 这里只做三件事：显示仓库现状、按计划跑步骤、失败时允许重试那一步。
 // 所有 git / npm 动作都在这个进程里以子进程方式执行，不经过任何远程服务。
 
-const { BrowserWindow, app, ipcMain } = require('electron')
+const { BrowserWindow, app, clipboard, ipcMain, shell } = require('electron')
 const path = require('node:path')
-const { REGISTRY, buildPlan, repoInfo, runStep } = require('../../scripts/release-steps.cjs')
+const { MARKET_REPO, REGISTRY, buildPlan, marketEntry, repoInfo, runStep } = require('../../scripts/release-steps.cjs')
 
 const CWD = path.resolve(__dirname, '..', '..')
 
@@ -98,8 +98,43 @@ ipcMain.handle('release:retry', async (_event, { id, otp }) => {
   return result
 })
 
-ipcMain.handle('release:cancel', () => {
-  if (running === null) return false
+/**
+ * 推送到插件市场：市场是收录制，没有推送接口。
+ * 这里生成 owner__repo.yml、复制到剪贴板、并在浏览器打开预填好内容的 GitHub 新建文件页，
+ * 剩下的提交动作由你在网页上确认（避免在本机保存 GitHub 写权限令牌）。
+ */
+ipcMain.handle('release:market', async () => {
+  const entry = marketEntry(CWD)
+  if (!entry.ok) return { ok: false, error: entry.reason }
+  clipboard.writeText(entry.content)
+  const branch = await detectDefaultBranch(entry.marketRepo)
+  const url =
+    `https://github.com/${entry.marketRepo}/new/${branch}` +
+    `?filename=${encodeURIComponent(entry.entryName)}` +
+    `&value=${encodeURIComponent(entry.content)}`
+  try {
+    await shell.openExternal(url)
+  } catch (error) {
+    return { ok: true, opened: false, entry, url, error: String((error && error.message) || error) }
+  }
+  return { ok: true, opened: true, entry, url }
+})
+
+/** 市场仓库的默认分支名；查不到就按 main 猜，页面会提示分支不存在。 */
+async function detectDefaultBranch(repo) {
+  try {
+    const response = await fetch(`https://api.github.com/repos/${repo}`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'dsh-release-panel' }
+    })
+    if (!response.ok) return 'main'
+    const payload = await response.json()
+    return typeof payload.default_branch === 'string' && payload.default_branch !== '' ? payload.default_branch : 'main'
+  } catch {
+    return 'main'
+  }
+}
+
+ipcMain.handle('release:cancel', () => {  if (running === null) return false
   cancelled = true
   if (currentChild !== null) {
     try {

@@ -120,8 +120,62 @@ function touchCatalog(cwd) {
   return true
 }
 
-/** 发布后核对：两个远端是否同一提交、npm 上的最新版本是否已是新版本。 */
-async function verifyAll(cwd, { branch, version, onLine }) {
+/** 官方市场仓库；收录靠往这里提 PR，没有推送接口。 */
+const MARKET_REPO = 'awesome-dsh-plugin/awesome-dsh-plugin'
+
+/** 从 package.json 的 repository 取出 GitHub 地址；不是 GitHub 就返回 null。 */
+function githubUrl(cwd) {
+  const pkg = JSON.parse(readText(path.join(cwd, 'package.json')) || '{}')
+  const raw = typeof pkg.repository === 'string' ? pkg.repository : (pkg.repository && pkg.repository.url) || ''
+  const matched = /github\.com[/:]([^/]+)\/([^/.#]+)/i.exec(String(raw))
+  if (matched === null) return null
+  const owner = matched[1]
+  const repo = matched[2].replace(/\.git$/, '')
+  return { owner, repo, url: `https://github.com/${owner}/${repo}` }
+}
+
+/** YAML 单行标量：压成一行，含「: 」或特殊开头时加引号。 */
+function yamlScalar(text) {
+  const value = String(text).replace(/\s+/g, ' ').trim()
+  return /: |^[-?&*!|>%@`"']/.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value
+}
+
+/**
+ * 生成官方市场条目（`owner__repo.yml`），同时把仓库里的草稿同步成最新。
+ *
+ * 市场只认 GitHub 地址、文件名必须由 url 推出、描述必须单行，这几条都在这里兜住。
+ * 返回内容由调用方决定怎么送出去（面板复制到剪贴板并打开预填页）。
+ */
+function marketEntry(cwd) {
+  const github = githubUrl(cwd)
+  if (github === null) return { ok: false, reason: 'package.json 的 repository 不是 GitHub 地址，市场只收录 GitHub 仓库' }
+  const slug = `${github.owner}__${github.repo}`
+  const file = `catalog/${slug}.yml`
+  const target = path.join(cwd, file)
+  const existing = readText(target) || ''
+  const field = (key) => {
+    const matched = new RegExp(`^\\s{2}${key}:\\s*(.*)$`, 'm').exec(existing)
+    return matched === null ? '' : matched[1].replace(/^["']|["']$/g, '').trim()
+  }
+  const categoryLine = /^category:\s*(.+)$/m.exec(existing)
+  const category = categoryLine === null ? 'ui' : categoryLine[1].trim()
+  const en = field('en') || 'Multi-account switcher for the DeepSeek desktop app.'
+  const zh = field('zh') || 'DeepSeek 桌面端多账号切换插件。'
+  const content = [
+    `url: ${github.url}`,
+    `name: ${github.owner}/${github.repo}`,
+    `category: ${category}`,
+    'description:',
+    `  en: ${yamlScalar(en)}`,
+    `  zh: ${yamlScalar(zh)}`,
+    ''
+  ].join('\n')
+  const changed = content !== existing
+  if (changed) writeFileSync(target, content)
+  return { ok: true, file, slug, entryName: `${slug}.yml`, content, changed, marketRepo: MARKET_REPO }
+}
+
+/** 发布后核对：两个远端是否同一提交、npm 上的最新版本是否已是新版本。 */async function verifyAll(cwd, { branch, version, onLine }) {
   const say = (line) => {
     if (typeof onLine === 'function') onLine(line)
   }
@@ -251,11 +305,13 @@ async function runPlan(plan, context) {
 module.exports = {
   REGISTRY,
   KINDS,
+  MARKET_REPO,
   repoInfo,
   bumpVersion,
   buildPlan,
   runStep,
   runPlan,
   startCommand,
-  verifyAll
+  verifyAll,
+  marketEntry
 }

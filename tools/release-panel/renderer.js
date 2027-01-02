@@ -12,6 +12,8 @@ const els = {
   go: document.getElementById('go'),
   cancel: document.getElementById('cancel'),
   retry: document.getElementById('retry'),
+  market: document.getElementById('market'),
+  marketHint: document.getElementById('marketHint'),
   steps: document.getElementById('steps'),
   log: document.getElementById('log'),
   cwd: document.getElementById('cwd'),
@@ -156,6 +158,23 @@ els.retry.addEventListener('click', async () => {
     els.retry.hidden = false
   }
   await refreshPreview()
+})
+
+els.market.addEventListener('click', async () => {
+  if (running) return
+  const result = await api.market()
+  if (!result.ok) {
+    els.marketHint.textContent = result.error
+    setStatus('市场条目生成失败', 'bad')
+    return
+  }
+  const entry = result.entry
+  els.marketHint.textContent = result.opened
+    ? `已复制 ${entry.entryName}，浏览器已打开提交页（${entry.changed ? '草稿已同步' : '草稿无变化'}）`
+    : `已复制 ${entry.entryName}，但打不开浏览器，手动粘贴到 ${entry.marketRepo}`
+  append(`市场条目：${entry.file}（${entry.content.split('\n').length} 行）`)
+  append(`条目地址：${result.url}`)
+  setStatus('已准备市场条目', 'ok')
 })
 
 api.onPlan((plan) => {

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('releaser', {
   preview: (kind) => ipcRenderer.invoke('release:preview', kind),
   start: (payload) => ipcRenderer.invoke('release:start', payload),
   retry: (payload) => ipcRenderer.invoke('release:retry', payload),
+  market: () => ipcRenderer.invoke('release:market'),
   cancel: () => ipcRenderer.invoke('release:cancel'),
   onPlan: (handler) => ipcRenderer.on('release:plan', (_event, payload) => handler(payload)),
   onStep: (handler) => ipcRenderer.on('release:step', (_event, payload) => handler(payload)),
