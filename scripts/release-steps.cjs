@@ -25,7 +25,8 @@ function readText(file) {
 
 /** 同步执行一条命令，返回 stdout（失败返回 null）。用于读状态这类瞬时操作。 */
 function exec(cwd, cmd, args) {
-  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' })
+  const line = [cmd, ...args].map(quoteToken).join(' ')
+  const result = spawnSync(line, { cwd, encoding: 'utf8', windowsHide: true, shell: true })
   if (result.status !== 0) return null
   return (result.stdout || '').trim()
 }
@@ -175,7 +176,8 @@ function marketEntry(cwd) {
   return { ok: true, file, slug, entryName: `${slug}.yml`, content, changed, marketRepo: MARKET_REPO }
 }
 
-/** 发布后核对：两个远端是否同一提交、npm 上的最新版本是否已是新版本。 */async function verifyAll(cwd, { branch, version, onLine }) {
+/** 发布后核对：两个远端是否同一提交；`checkNpm` 为真时再看 npm 上的最新版本。 */
+async function verifyAll(cwd, { name, branch, version, onLine, checkNpm = true }) {
   const say = (line) => {
     if (typeof onLine === 'function') onLine(line)
   }
@@ -190,9 +192,10 @@ function marketEntry(cwd) {
   }
   say(`远端提交：${[...shas].map(([remote, sha]) => `${remote}=${sha}`).join('  ')}`)
   if (new Set(shas.values()).size > 1) say('注意：两个远端不在同一个提交上，需要补推')
+  if (!checkNpm) return shas
 
-  const latest = exec(cwd, 'npm', ['view', 'dsh-desktop-account-switcher', 'version', `--registry=${REGISTRY}`])
-  if (latest === null) say('npm 版本查询失败，可稍后手动复核')
+  const latest = exec(cwd, 'npm', ['view', name, 'version', `--registry=${REGISTRY}`])
+  if (latest === null) say(`${name} 版本查询失败，可稍后手动复核`)
   else say(`npm 当前版本：${latest}${latest === version ? ' ✓' : `（期望 ${version}）`}`)
   return shas
 }
@@ -200,40 +203,46 @@ function marketEntry(cwd) {
 /**
  * 组出这次发布的完整步骤。
  *
- * @param options - `cwd` 仓库根、`kind` 升版幅度、`otp` 六位动态码（可空）。
+ * @param options - `cwd` 仓库根、`kind` 升版幅度、`otp` 六位动态码（可空）、
+ *   `targets` 目标开关（`origin` Gitee、`github` GitHub、`publish` npm、`catalog` 目录源），
+ *   关掉的目标不会出现在计划里。
  */
-function buildPlan({ cwd, kind, otp }) {
+function buildPlan({ cwd, kind, otp, targets }) {
   const info = repoInfo(cwd)
   const toVersion = bumpVersion(info.version, kind)
   if (toVersion === null) throw new Error(`读不出当前版本号：${info.version}`)
   const hasGithub = info.remotes.includes('github')
-  const steps = [
-    { id: 'version', label: `版本 ${info.version} → ${toVersion}`, action: 'bump', value: toVersion },
-    { id: 'catalog', label: '更新目录源 catalog/market.json', action: 'catalog' },
-    {
-      id: 'commit',
-      label: `提交 release v${toVersion}`,
-      commands: [
-        { cmd: 'git', args: ['add', '-A'] },
-        { cmd: 'git', args: ['commit', '-m', `chore: release v${toVersion}`] }
-      ]
-    },
-    { id: 'origin', label: `推送 Gitee（origin/${info.branch}）`, commands: [{ cmd: 'git', args: ['push', 'origin', info.branch] }] }
-  ]
-  if (hasGithub) {
+  const wanted = { origin: true, github: true, publish: true, catalog: true, ...(targets || {}) }
+  const steps = [{ id: 'version', label: `版本 ${info.version} → ${toVersion}`, action: 'bump', value: toVersion }]
+  if (wanted.catalog) steps.push({ id: 'catalog', label: '更新目录源 catalog/market.json', action: 'catalog' })
+  steps.push({
+    id: 'commit',
+    label: `提交 release v${toVersion}`,
+    commands: [
+      { cmd: 'git', args: ['add', '-A'] },
+      { cmd: 'git', args: ['commit', '-m', `chore: release v${toVersion}`] }
+    ]
+  })
+  if (wanted.origin) {
+    steps.push({ id: 'origin', label: `推送 Gitee（origin/${info.branch}）`, commands: [{ cmd: 'git', args: ['push', 'origin', info.branch] }] })
+  }
+  if (wanted.github && hasGithub) {
     steps.push({
       id: 'github',
       label: `推送 GitHub（github/${info.branch}）`,
       commands: [{ cmd: 'git', args: ['push', 'github', info.branch] }]
     })
   }
-  steps.push({
-    id: 'publish',
-    label: `发布 npm ${toVersion}`,
-    commands: [{ cmd: 'npm', args: ['publish', `--registry=${REGISTRY}`, ...(otp ? [`--otp=${otp}`] : [])] }]
-  })
-  steps.push({ id: 'verify', label: '校验远端与 npm 版本', action: 'verify', value: toVersion })
-  return { info, toVersion, steps, hasGithub }
+  if (wanted.publish) {
+    const access = String(info.name).startsWith('@') ? ['--access', 'public'] : []
+    steps.push({
+      id: 'publish',
+      label: `发布 npm ${toVersion}`,
+      commands: [{ cmd: 'npm', args: ['publish', `--registry=${REGISTRY}`, ...access, ...(otp ? [`--otp=${otp}`] : [])] }]
+    })
+  }
+  steps.push({ id: 'verify', label: '校验远端与 npm 版本', action: 'verify', value: toVersion, name: info.name, checkNpm: wanted.publish })
+  return { info, toVersion, steps, hasGithub, targets: wanted }
 }
 
 /**
@@ -265,7 +274,7 @@ async function runStep(step, context) {
   }
 
   if (step.action === 'verify') {
-    await verifyAll(cwd, { branch: context.branch, version: step.value, onLine })
+    await verifyAll(cwd, { name: step.name, branch: context.branch, version: step.value, onLine, checkNpm: step.checkNpm !== false })
     if (stopped()) {
       notify('skipped')
       return -2

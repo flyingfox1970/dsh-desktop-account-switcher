@@ -47,19 +47,19 @@ function emit(channel, payload) {
 
 ipcMain.handle('release:info', () => ({ ...repoInfo(CWD), registry: REGISTRY }))
 
-ipcMain.handle('release:preview', (_event, kind) => {
+ipcMain.handle('release:preview', (_event, { kind, targets }) => {
   try {
-    const preview = buildPlan({ cwd: CWD, kind, otp: '' })
+    const preview = buildPlan({ cwd: CWD, kind, targets, otp: '' })
     return { ok: true, toVersion: preview.toVersion, steps: preview.steps.map((step) => ({ id: step.id, label: step.label })) }
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error) }
   }
 })
 
-ipcMain.handle('release:start', async (_event, { kind, otp }) => {
+ipcMain.handle('release:start', async (_event, { kind, otp, targets }) => {
   if (running !== null) return { ok: false, error: '已经在发布了' }
   try {
-    plan = buildPlan({ cwd: CWD, kind, otp: String(otp || '').trim() })
+    plan = buildPlan({ cwd: CWD, kind, otp: String(otp || '').trim(), targets })
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error) }
   }

@@ -8,6 +8,7 @@ const els = {
   targets: document.getElementById('targets'),
   kind: document.getElementById('kind'),
   bump: document.getElementById('bump'),
+  goHint: document.getElementById('goHint'),
   otp: document.getElementById('otp'),
   go: document.getElementById('go'),
   cancel: document.getElementById('cancel'),
@@ -31,6 +32,8 @@ let kind = 'patch'
 let running = false
 let failedStepId = ''
 let info = null
+/** 目标开关：点掉的条目这次不参与发布。 */
+const targets = { origin: true, github: true, publish: true, catalog: true }
 
 /** 日志只留最近 400 行，避免长时间发布把内存吃掉。 */
 function append(line) {
@@ -46,16 +49,43 @@ function setStatus(text, tone = '') {
   els.status.className = tone
 }
 
+/** 四个目标做成可点开关：点一下取消或恢复该目标，发布计划随之增减。 */
 function renderTargets(remotes) {
   els.targets.innerHTML = ''
   for (const target of TARGETS) {
-    const usable = target.id === 'github' ? remotes.includes('github') : true
-    const chip = document.createElement('div')
+    const configured = target.id === 'github' ? remotes.includes('github') : true
+    if (!configured) targets[target.id] = false
+    const chip = document.createElement('button')
     chip.className = 'target'
-    chip.innerHTML = `<span class="dot ${usable ? 'on' : 'off'}"></span>${target.label}${usable ? '' : '（未配置）'}`
+    chip.type = 'button'
+    chip.dataset.target = target.id
+    chip.disabled = !configured
+    chip.setAttribute('aria-pressed', String(configured && targets[target.id]))
+    chip.innerHTML = `<span class="dot"></span>${target.label}${configured ? '' : '（未配置）'}`
     els.targets.appendChild(chip)
+    paintTarget(chip)
   }
 }
+
+function paintTarget(chip) {
+  const on = chip.getAttribute('aria-pressed') === 'true'
+  const dot = chip.querySelector('.dot')
+  if (dot !== null) dot.className = `dot${on ? '' : ' off'}`
+}
+
+function targetCount() {
+  return Object.values(targets).filter(Boolean).length
+}
+
+els.targets.addEventListener('click', async (event) => {
+  const chip = event.target.closest('button.target')
+  if (chip === null || running || chip.disabled) return
+  const id = chip.dataset.target
+  targets[id] = !targets[id]
+  chip.setAttribute('aria-pressed', String(targets[id]))
+  paintTarget(chip)
+  await refreshPreview()
+})
 
 function renderSteps(steps) {
   els.steps.innerHTML = ''
@@ -79,7 +109,7 @@ function setStepState(id, state) {
 }
 
 async function refreshPreview() {
-  const preview = await api.preview(kind)
+  const preview = await api.preview({ kind, targets })
   if (!preview.ok) {
     els.bump.innerHTML = `<b>无法读取版本</b> ${preview.error}`
     els.go.disabled = true
@@ -87,17 +117,29 @@ async function refreshPreview() {
   }
   els.bump.innerHTML = `<b>${info.version}</b> → <b>${preview.toVersion}</b>`
   if (!running) renderSteps(preview.steps)
+  syncGo()
   return true
+}
+
+/** 一个目标都没选时没东西可发，按钮直接禁用并给出原因。 */
+function syncGo() {
+  const empty = targetCount() === 0
+  els.go.disabled = running || empty
+  els.goHint.textContent = empty ? '至少选一个目标' : ''
 }
 
 function setBusy(busy) {
   running = busy
-  els.go.disabled = busy
   els.cancel.hidden = !busy
   els.retry.hidden = true
   els.kind.querySelectorAll('button').forEach((button) => {
     button.disabled = busy
   })
+  els.targets.querySelectorAll('button').forEach((button) => {
+    if (button.dataset.target === 'github' && !info.remotes.includes('github')) return
+    button.disabled = busy
+  })
+  syncGo()
 }
 
 els.kind.addEventListener('click', async (event) => {
@@ -118,7 +160,7 @@ els.go.addEventListener('click', async () => {
   failedStepId = ''
   els.log.textContent = ''
   setStatus('发布中…')
-  const result = await api.start({ kind, otp: els.otp.value })
+  const result = await api.start({ kind, otp: els.otp.value, targets })
   setBusy(false)
   if (result.ok) {
     setStatus('发布完成', 'ok')

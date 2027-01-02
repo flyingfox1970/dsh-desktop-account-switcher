@@ -38,10 +38,16 @@
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 
     .targets { display: flex; flex-wrap: wrap; gap: 8px; }
-    .target { display: flex; align-items: center; gap: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-    .dot.on { background: var(--ok); }
-    .dot.off { background: var(--bad); }
+    .target {
+      display: flex; align-items: center; gap: 6px; background: var(--panel-2);
+      border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px;
+      font: inherit; font-size: 12px; color: var(--text); cursor: pointer;
+    }
+    .target:hover:not(:disabled) { border-color: var(--accent); }
+    .target[aria-pressed="false"] { color: var(--muted); border-style: dashed; }
+    .target:disabled { opacity: .45; cursor: default; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; }
+    .dot.off { background: transparent; border: 1.5px solid var(--muted); }
 
     .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
     .row:first-child { margin-top: 0; }
@@ -125,6 +131,7 @@
         <button data-kind="major">major</button>
       </div>
       <span class="bump" id="bump"></span>
+      <span class="hint" id="goHint"></span>
     </div>
     <div class="row">
       <span class="label">动态码</span>
