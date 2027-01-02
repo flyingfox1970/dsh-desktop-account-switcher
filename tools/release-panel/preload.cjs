@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('releaser', {
   info: () => ipcRenderer.invoke('release:info'),
+  pickRepo: () => ipcRenderer.invoke('repo:pick'),
+  reselectRepo: (dir) => ipcRenderer.invoke('repo:reselect', dir),
   preview: (kind) => ipcRenderer.invoke('release:preview', kind),
   start: (payload) => ipcRenderer.invoke('release:start', payload),
   retry: (payload) => ipcRenderer.invoke('release:retry', payload),

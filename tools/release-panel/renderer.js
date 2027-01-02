@@ -4,6 +4,7 @@ const api = window.releaser
 
 const els = {
   pkg: document.getElementById('pkg'),
+  pick: document.getElementById('pick'),
   repo: document.getElementById('repo'),
   targets: document.getElementById('targets'),
   kind: document.getElementById('kind'),
@@ -49,11 +50,22 @@ function setStatus(text, tone = '') {
   els.status.className = tone
 }
 
+/** 换仓库后目标开关回到全开，未配置的远端由 renderTargets 再置灰。 */
+function resetTargets() {
+  for (const target of TARGETS) targets[target.id] = true
+}
+
 /** 四个目标做成可点开关：点一下取消或恢复该目标，发布计划随之增减。 */
 function renderTargets(remotes) {
   els.targets.innerHTML = ''
   for (const target of TARGETS) {
-    const configured = target.id === 'github' ? remotes.includes('github') : true
+    // 推代码的两个目标看远端是否存在，目录源看仓库里有没有 catalog/market.json。
+    const configured =
+      target.id === 'origin' || target.id === 'github'
+        ? remotes.includes(target.id)
+        : target.id === 'catalog'
+          ? info.hasCatalog !== false
+          : true
     if (!configured) targets[target.id] = false
     const chip = document.createElement('button')
     chip.className = 'target'
@@ -132,11 +144,12 @@ function setBusy(busy) {
   running = busy
   els.cancel.hidden = !busy
   els.retry.hidden = true
+  els.pick.disabled = busy
   els.kind.querySelectorAll('button').forEach((button) => {
     button.disabled = busy
   })
   els.targets.querySelectorAll('button').forEach((button) => {
-    if (button.dataset.target === 'github' && !info.remotes.includes('github')) return
+    if (button.getAttribute('aria-pressed') === 'false') return
     button.disabled = busy
   })
   syncGo()
@@ -171,12 +184,51 @@ els.go.addEventListener('click', async () => {
     append(`\n✕ ${result.error}`)
     if (failedStepId !== '') els.retry.hidden = false
   }
-  await api.info().then((next) => {
-    info = next
-    els.pkg.textContent = `${next.name} v${next.version}`
-    els.repo.textContent = `${next.branch} 分支 · ${next.remotes.map((r) => r).join(' + ')} · ${next.dirty ? '有未提交改动' : '工作区干净'}`
-  })
+  await refreshInfo()
   await refreshPreview()
+})
+
+/** 把仓库现状刷到界面上；仓库不合法时禁用所有发布动作。 */
+async function refreshInfo() {
+  info = await api.info()
+  if (!info.ok) {
+    els.pkg.textContent = '未选择有效仓库'
+    els.repo.textContent = `${info.problem}：${info.cwd}`
+    els.repo.className = 'sub bad'
+    els.cwd.textContent = info.cwd
+    els.go.disabled = true
+    els.market.disabled = true
+    els.kind.querySelectorAll('button').forEach((button) => {
+      button.disabled = true
+    })
+    return false
+  }
+  els.repo.className = 'sub'
+  els.pkg.textContent = `${info.name} v${info.version}`
+  els.repo.textContent = `${info.branch} 分支 · ${info.remotes.length === 0 ? '没有远端' : info.remotes.join(' + ')} · ${info.dirty ? '有未提交改动' : '工作区干净'}`
+  els.cwd.textContent = info.cwd
+  els.market.disabled = running
+  els.kind.querySelectorAll('button').forEach((button) => {
+    button.disabled = running
+  })
+  renderTargets(info.remotes)
+  return true
+}
+
+els.pick.addEventListener('click', async () => {
+  if (running) return
+  const picked = await api.pickRepo()
+  if (picked.canceled) return
+  if (!picked.ok) {
+    setStatus(picked.error, 'bad')
+    append(`✕ ${picked.error}`)
+    return
+  }
+  resetTargets()
+  await refreshInfo()
+  await refreshPreview()
+  setStatus('已切换仓库', 'ok')
+  append(`仓库：${picked.info.cwd}`)
 })
 
 els.cancel.addEventListener('click', async () => {
@@ -233,11 +285,7 @@ api.onStepState((payload) => setStepState(payload.id, payload.state))
 api.onLine((line) => append(line))
 
 ;(async () => {
-  info = await api.info()
-  els.pkg.textContent = `${info.name} v${info.version}`
-  els.repo.textContent = `${info.branch} 分支 · ${info.remotes.join(' + ')} · ${info.dirty ? '有未提交改动' : '工作区干净'}`
-  els.cwd.textContent = info.cwd || ''
-  renderTargets(info.remotes)
-  await refreshPreview()
-  setStatus('就绪')
+  const valid = await refreshInfo()
+  if (valid) await refreshPreview()
+  setStatus(valid ? '就绪' : '需要选择仓库')
 })()

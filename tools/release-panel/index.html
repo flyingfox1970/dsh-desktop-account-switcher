@@ -33,7 +33,9 @@
     header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
     header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .2px; }
     header .pkg { color: var(--muted); font-size: 12px; }
+    header .pick { margin-left: auto; padding: 3px 10px; font-size: 12px; align-self: center; }
     .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+    .sub.bad { color: var(--bad); }
 
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 
@@ -118,6 +120,7 @@
   <header>
     <h1>DSH 插件发布器</h1>
     <span class="pkg" id="pkg">加载中…</span>
+    <button class="ghost pick" id="pick">选择仓库…</button>
   </header>
   <div class="sub" id="repo"></div>
 

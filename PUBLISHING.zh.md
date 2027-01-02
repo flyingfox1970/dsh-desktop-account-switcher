@@ -135,14 +135,30 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 
 桌面快捷方式指向 `tools/release-panel/launch.cmd`，打开是一个小面板：
 
-1. 选升版幅度（patch / minor / major），面板会实时显示「1.6.3 → 1.6.4」；
-2. 顶部四个目标徽章（Gitee / GitHub / npm / 目录源）是开关：点一下熄灭就跳过该步，步骤列表会实时增减；全关时「开始发布」禁用并提示「至少选一个目标」；未配置的远端（如没加 `github`）自动置灰；
-3. 在验证器里抄 6 位动态码填进去（留空也能跑，但 npm 多半会失败）；
-4. 点「开始发布」，状态逐个亮起，日志实时滚动；
-5. 任意一步失败会停在那里，点「重试这一步」只重跑失败的那一步，不会重复升版；
-6. 「推送到插件市场」是独立按钮：生成收录条目、复制到剪贴板、打开预填好的 GitHub 提交页（见第八节）。
+1. 顶栏显示当前仓库的包名与版本，右侧「选择仓库…」可以换成任意插件仓库（上次选过的目录会记住，下次打开直接沿用）；
+2. 选升版幅度（patch / minor / major），面板会实时显示「1.6.3 → 1.6.4」；
+3. 顶部四个目标徽章（Gitee / GitHub / npm / 目录源）是开关：点一下熄灭就跳过该步，步骤列表会实时增减；全关时「开始发布」禁用并提示「至少选一个目标」。徽章会按仓库实际情况自动置灰：没有 `origin` / `github` 远端、没有 `catalog/market.json` 的都点不动；
+4. 在验证器里抄 6 位动态码填进去（留空也能跑，但 npm 多半会失败）；
+5. 点「开始发布」，状态逐个亮起，日志实时滚动；
+6. 任意一步失败会停在那里，点「重试这一步」只重跑失败的那一步，不会重复升版；
+7. 「推送到插件市场」是独立按钮：生成收录条目、复制到剪贴板、打开预填好的 GitHub 提交页（见第八节）。
 
-面板复用本机已有的 Electron（优先仓库内 `node_modules/electron`，否则用 `C:\Users\flyin\Apps\TaskbarHub\node_modules\electron`）。两处都没有时执行 `npm i -D electron`。所有动作都在本机子进程里执行，不联网除 git / npm 本身。
+面板复用本机已有的 Electron（优先仓库内 `node_modules/electron`，否则用 `C:\Users\flyin\Apps\TaskbarHub\node_modules\electron`）。两处都没有时执行 `npm i -D electron`。所有动作都在本机子进程里执行，除 git / npm 本身不联网。
+
+### 用同一个面板发布其他 DSH 插件
+
+发布器已经与具体仓库解耦，任何满足下面条件的目录都能发：
+
+| 条件 | 是否必须 | 说明 |
+| --- | --- | --- |
+| 有 `package.json` | 必须 | 版本号、包名从这里读；scoped 包（`@scope/x`）发布时自动加 `--access public` |
+| 是 git 仓库 | 必须 | 提交与推送靠它；分支名自动取当前分支 |
+| `origin` 远端 | 可选 | 没有就置灰该徽章，其余步骤照跑 |
+| `github` 远端 | 可选 | 同上；没有就只推 origin |
+| `catalog/market.json` | 可选 | 没有就跳过目录源步骤 |
+| 远端不要叫 origin/github | 目前不支持 | 需要在本文件里改远端名，或先 `git remote rename` |
+
+三种打开方式：双击快捷方式（沿用上次目录）、`launch.cmd D:\path\to\repo`、面板里点「选择仓库…」。命令行用户可以直接 `cd` 到目标仓库后跑 `node <本仓库>/scripts/release.mjs`（该脚本仍以自身所在仓库为发布对象，换仓库请用面板）。
 
 ### 方式 B：命令行
 

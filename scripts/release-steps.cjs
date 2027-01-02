@@ -6,7 +6,7 @@
 // 全部动作只碰本机：git 推两个远端，npm 发到官方 registry，目录源改本地文件。
 
 const { spawn, spawnSync } = require('node:child_process')
-const { readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 
 /** npm 官方 registry；本机默认配置是只读镜像，发布必须显式指定。 */
@@ -31,17 +31,30 @@ function exec(cwd, cmd, args) {
   return (result.stdout || '').trim()
 }
 
-/** 仓库现状：包名、版本、远端名、分支、是否有未提交改动。 */
+/** 仓库现状：包名、版本、远端名、分支、是否有未提交改动；不合法时给出原因。 */
 function repoInfo(cwd) {
-  const pkg = JSON.parse(readText(path.join(cwd, 'package.json')) || '{}')
+  const base = { cwd, name: '', version: '0.0.0', remotes: [], branch: 'master', dirty: false }
+  const pkgText = readText(path.join(cwd, 'package.json'))
+  if (pkgText === null) return { ...base, ok: false, problem: '这个目录没有 package.json，不像是 npm 包目录' }
+  let pkg
+  try {
+    pkg = JSON.parse(pkgText)
+  } catch {
+    return { ...base, ok: false, problem: 'package.json 不是合法 JSON' }
+  }
+  const branch = exec(cwd, 'git', ['rev-parse', '--abbrev-ref', 'HEAD'])
+  if (branch === null) return { ...base, ok: false, problem: '这个目录不是 git 仓库（或 git 不可用）' }
   const remotes = (exec(cwd, 'git', ['remote']) || '').split(/\r?\n/).filter(Boolean)
   return {
+    ok: true,
+    problem: '',
+    cwd,
     name: typeof pkg.name === 'string' ? pkg.name : '',
     version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
-    cwd,
     remotes,
-    branch: exec(cwd, 'git', ['rev-parse', '--abbrev-ref', 'HEAD']) || 'master',
-    dirty: (exec(cwd, 'git', ['status', '--porcelain']) || '') !== ''
+    branch,
+    dirty: (exec(cwd, 'git', ['status', '--porcelain']) || '') !== '',
+    hasCatalog: existsSync(path.join(cwd, 'catalog', 'market.json'))
   }
 }
 
@@ -200,6 +213,15 @@ async function verifyAll(cwd, { name, branch, version, onLine, checkNpm = true }
   return shas
 }
 
+/** 远端指向哪个平台，只用于把步骤名说清楚；认不出就返回空串。 */
+function remoteHost(cwd, remote) {
+  const url = exec(cwd, 'git', ['remote', 'get-url', remote])
+  if (url === null) return ''
+  if (/gitee\.com/i.test(url)) return 'Gitee'
+  if (/github\.com/i.test(url)) return 'GitHub'
+  return ''
+}
+
 /**
  * 组出这次发布的完整步骤。
  *
@@ -209,12 +231,14 @@ async function verifyAll(cwd, { name, branch, version, onLine, checkNpm = true }
  */
 function buildPlan({ cwd, kind, otp, targets }) {
   const info = repoInfo(cwd)
+  if (!info.ok) throw new Error(info.problem)
   const toVersion = bumpVersion(info.version, kind)
   if (toVersion === null) throw new Error(`读不出当前版本号：${info.version}`)
   const hasGithub = info.remotes.includes('github')
   const wanted = { origin: true, github: true, publish: true, catalog: true, ...(targets || {}) }
+  const hasCatalog = existsSync(path.join(cwd, 'catalog', 'market.json'))
   const steps = [{ id: 'version', label: `版本 ${info.version} → ${toVersion}`, action: 'bump', value: toVersion }]
-  if (wanted.catalog) steps.push({ id: 'catalog', label: '更新目录源 catalog/market.json', action: 'catalog' })
+  if (wanted.catalog && hasCatalog) steps.push({ id: 'catalog', label: '更新目录源 catalog/market.json', action: 'catalog' })
   steps.push({
     id: 'commit',
     label: `提交 release v${toVersion}`,
@@ -224,12 +248,18 @@ function buildPlan({ cwd, kind, otp, targets }) {
     ]
   })
   if (wanted.origin) {
-    steps.push({ id: 'origin', label: `推送 Gitee（origin/${info.branch}）`, commands: [{ cmd: 'git', args: ['push', 'origin', info.branch] }] })
+    const host = remoteHost(cwd, 'origin')
+    steps.push({
+      id: 'origin',
+      label: `推送 ${host === '' ? 'origin' : host}（origin/${info.branch}）`,
+      commands: [{ cmd: 'git', args: ['push', 'origin', info.branch] }]
+    })
   }
   if (wanted.github && hasGithub) {
+    const host = remoteHost(cwd, 'github')
     steps.push({
       id: 'github',
-      label: `推送 GitHub（github/${info.branch}）`,
+      label: `推送 ${host === '' ? 'github' : host}（github/${info.branch}）`,
       commands: [{ cmd: 'git', args: ['push', 'github', info.branch] }]
     })
   }

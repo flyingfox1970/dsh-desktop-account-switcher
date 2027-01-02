@@ -3,11 +3,13 @@
 // 这里只做三件事：显示仓库现状、按计划跑步骤、失败时允许重试那一步。
 // 所有 git / npm 动作都在这个进程里以子进程方式执行，不经过任何远程服务。
 
-const { BrowserWindow, app, clipboard, ipcMain, shell } = require('electron')
+const { BrowserWindow, app, clipboard, dialog, ipcMain, shell } = require('electron')
+const fs = require('node:fs')
 const path = require('node:path')
 const { MARKET_REPO, REGISTRY, buildPlan, marketEntry, repoInfo, runStep } = require('../../scripts/release-steps.cjs')
 
-const CWD = path.resolve(__dirname, '..', '..')
+/** 面板自己所在的仓库，作为没选过目录时的默认仓库。 */
+const HOME_REPO = path.resolve(__dirname, '..', '..')
 
 let win = null
 let plan = null
@@ -15,6 +17,34 @@ let running = null
 let cancelled = false
 let currentChild = null
 let currentStepId = ''
+/** 当前要发布的仓库目录；换仓库只改这一个变量。 */
+let repoDir = HOME_REPO
+
+/** 上次选过的仓库记在本机用户数据里，下次打开直接沿用。 */
+function stateFile() {
+  return path.join(app.getPath('userData'), 'release-panel.json')
+}
+
+function loadRepoDir() {
+  const fromArgv = process.argv.slice(2).find((item) => !item.startsWith('-'))
+  if (typeof fromArgv === 'string' && fs.existsSync(fromArgv)) return path.resolve(fromArgv)
+  try {
+    const saved = JSON.parse(fs.readFileSync(stateFile(), 'utf8'))
+    if (typeof saved.repoDir === 'string' && fs.existsSync(saved.repoDir)) return saved.repoDir
+  } catch {
+    /* 首次运行没有记录 */
+  }
+  return HOME_REPO
+}
+
+function rememberRepoDir(dir) {
+  try {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
+    fs.writeFileSync(stateFile(), JSON.stringify({ repoDir: dir }, null, 2))
+  } catch {
+    /* 记不住也不影响本次发布 */
+  }
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -34,7 +64,10 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'))
 }
 
-app.whenReady().then(createWindow)
+app.whenReady().then(() => {
+  repoDir = loadRepoDir()
+  createWindow()
+})
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow()
 })
@@ -45,11 +78,38 @@ function emit(channel, payload) {
   if (win !== null && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
 
-ipcMain.handle('release:info', () => ({ ...repoInfo(CWD), registry: REGISTRY }))
+ipcMain.handle('release:info', () => ({ ...repoInfo(repoDir), registry: REGISTRY }))
+
+/** 选仓库：换掉当前目录并记住，返回新仓库的现状。 */
+ipcMain.handle('repo:pick', async () => {
+  if (running !== null) return { ok: false, error: '发布过程中不能换仓库' }
+  const picked = await dialog.showOpenDialog(win, {
+    title: '选择要发布的插件仓库',
+    properties: ['openDirectory'],
+    defaultPath: repoDir
+  })
+  if (picked.canceled || picked.filePaths.length === 0) return { ok: false, canceled: true }
+  return switchRepo(picked.filePaths[0])
+})
+
+ipcMain.handle('repo:reselect', (_event, dir) => {
+  if (running !== null) return { ok: false, error: '发布过程中不能换仓库' }
+  return switchRepo(String(dir || ''))
+})
+
+/** 切到新目录；不合法就保持原仓库不动，只把原因带回去。 */
+function switchRepo(dir) {
+  const target = path.resolve(dir)
+  const info = repoInfo(target)
+  if (!info.ok) return { ok: false, error: info.problem, cwd: target }
+  repoDir = target
+  rememberRepoDir(target)
+  return { ok: true, info: { ...info, registry: REGISTRY } }
+}
 
 ipcMain.handle('release:preview', (_event, { kind, targets }) => {
   try {
-    const preview = buildPlan({ cwd: CWD, kind, targets, otp: '' })
+    const preview = buildPlan({ cwd: repoDir, kind, targets, otp: '' })
     return { ok: true, toVersion: preview.toVersion, steps: preview.steps.map((step) => ({ id: step.id, label: step.label })) }
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error) }
@@ -59,7 +119,7 @@ ipcMain.handle('release:preview', (_event, { kind, targets }) => {
 ipcMain.handle('release:start', async (_event, { kind, otp, targets }) => {
   if (running !== null) return { ok: false, error: '已经在发布了' }
   try {
-    plan = buildPlan({ cwd: CWD, kind, otp: String(otp || '').trim(), targets })
+    plan = buildPlan({ cwd: repoDir, kind, otp: String(otp || '').trim(), targets })
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error) }
   }
@@ -104,7 +164,7 @@ ipcMain.handle('release:retry', async (_event, { id, otp }) => {
  * 剩下的提交动作由你在网页上确认（避免在本机保存 GitHub 写权限令牌）。
  */
 ipcMain.handle('release:market', async () => {
-  const entry = marketEntry(CWD)
+  const entry = marketEntry(repoDir)
   if (!entry.ok) return { ok: false, error: entry.reason }
   clipboard.writeText(entry.content)
   const branch = await detectDefaultBranch(entry.marketRepo)
@@ -148,7 +208,7 @@ ipcMain.handle('release:cancel', () => {  if (running === null) return false
 
 function context() {
   return {
-    cwd: CWD,
+    cwd: repoDir,
     branch: plan.info.branch,
     onLine: (line) => emit('release:line', line),
     onState: (state) => emit('release:step-state', { id: currentStepId, state }),
