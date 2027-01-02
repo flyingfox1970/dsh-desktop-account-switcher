@@ -1,0 +1,261 @@
+// 发布流程的唯一实现。
+//
+// CLI（scripts/release.mjs）和发布面板（tools/release-panel）都从这里取步骤，
+// 保证「点按钮」和「敲命令」执行的是同一串命令，不会两边跑偏。
+//
+// 全部动作只碰本机：git 推两个远端，npm 发到官方 registry，目录源改本地文件。
+
+const { spawn, spawnSync } = require('node:child_process')
+const { readFileSync, writeFileSync } = require('node:fs')
+const path = require('node:path')
+
+/** npm 官方 registry；本机默认配置是只读镜像，发布必须显式指定。 */
+const REGISTRY = 'https://registry.npmjs.org'
+
+/** 升版幅度。 */
+const KINDS = ['patch', 'minor', 'major']
+
+function readText(file) {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** 同步执行一条命令，返回 stdout（失败返回 null）。用于读状态这类瞬时操作。 */
+function exec(cwd, cmd, args) {
+  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' })
+  if (result.status !== 0) return null
+  return (result.stdout || '').trim()
+}
+
+/** 仓库现状：包名、版本、远端名、分支、是否有未提交改动。 */
+function repoInfo(cwd) {
+  const pkg = JSON.parse(readText(path.join(cwd, 'package.json')) || '{}')
+  const remotes = (exec(cwd, 'git', ['remote']) || '').split(/\r?\n/).filter(Boolean)
+  return {
+    name: typeof pkg.name === 'string' ? pkg.name : '',
+    version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
+    cwd,
+    remotes,
+    branch: exec(cwd, 'git', ['rev-parse', '--abbrev-ref', 'HEAD']) || 'master',
+    dirty: (exec(cwd, 'git', ['status', '--porcelain']) || '') !== ''
+  }
+}
+
+/** 1.6.3 + patch → 1.6.4 */
+function bumpVersion(version, kind) {
+  const matched = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version))
+  if (matched === null) return null
+  const major = Number(matched[1])
+  const minor = Number(matched[2])
+  const patch = Number(matched[3])
+  if (kind === 'major') return `${major + 1}.0.0`
+  if (kind === 'minor') return `${major}.${minor + 1}.0`
+  if (kind === 'patch') return `${major}.${minor}.${patch + 1}`
+  return null
+}
+
+/**
+ * 给 shell 拼命令时用的引号规则。
+ *
+ * Windows 上 `npm` 是 .cmd，必须过一层 shell；而 shell 会把参数直接拼串，
+ * 带空格的提交信息（`chore: release v1.0.1`）会被拆成两个参数。所以这里
+ * 自己拼好整行再交给 shell，而不是让 Node 逐个传参。
+ */
+function quoteToken(token) {
+  const text = String(token)
+  if (text === '') return '""'
+  return /[\s"&|<>^()]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** 起一条命令，逐行回调输出；返回 child 供取消，finished 在结束时给出退出码。 */
+function startCommand({ cwd, cmd, args, onLine }) {
+  const line = [cmd, ...args].map(quoteToken).join(' ')
+  const child = spawn(line, { cwd, shell: true, windowsHide: true })
+  let settled = false
+  const read = (chunk) => {
+    for (const text of chunk.toString().split(/\r?\n/)) {
+      if (text.trim() !== '' && typeof onLine === 'function') onLine(text)
+    }
+  }
+  child.stdout.on('data', read)
+  child.stderr.on('data', read)
+  const finished = new Promise((resolve) => {
+    const settle = (code) => {
+      if (settled) return
+      settled = true
+      resolve(code)
+    }
+    child.on('error', (error) => {
+      read(String((error && error.message) || error))
+      settle(-1)
+    })
+    child.on('close', (code) => settle(code === null ? -1 : code))
+  })
+  return { child, finished }
+}
+
+/** 把 package.json 里的版本号换成新值，保持原有缩进与键序。 */
+function writeVersion(cwd, version) {
+  const file = path.join(cwd, 'package.json')
+  const text = readText(file)
+  if (text === null) throw new Error('找不到 package.json')
+  const next = text.replace(/("version"\s*:\s*")([^"]*)(")/, (_all, head, _old, tail) => head + version + tail)
+  if (next === text && !text.includes(`"${version}"`)) throw new Error('package.json 里没有 version 字段')
+  writeFileSync(file, next)
+}
+
+/** 目录源自述的更新日期对齐到本次发布，便于源端看出新鲜度。 */
+function touchCatalog(cwd) {
+  const file = path.join(cwd, 'catalog', 'market.json')
+  const text = readText(file)
+  if (text === null) return false
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const next = text.replace(/("updated"\s*:\s*")([^"]*)(")/, (_all, head, _old, tail) => head + today + tail)
+  if (next === text) return false
+  writeFileSync(file, next)
+  return true
+}
+
+/** 发布后核对：两个远端是否同一提交、npm 上的最新版本是否已是新版本。 */
+async function verifyAll(cwd, { branch, version, onLine }) {
+  const say = (line) => {
+    if (typeof onLine === 'function') onLine(line)
+  }
+  const fetch = startCommand({ cwd, cmd: 'git', args: ['fetch', '--all', '--quiet'] })
+  await fetch.finished
+
+  const remotes = (exec(cwd, 'git', ['remote']) || '').split(/\r?\n/).filter(Boolean)
+  const shas = new Map()
+  for (const remote of remotes) {
+    const sha = exec(cwd, 'git', ['rev-parse', `${remote}/${branch}`])
+    if (sha !== null) shas.set(remote, sha.slice(0, 7))
+  }
+  say(`远端提交：${[...shas].map(([remote, sha]) => `${remote}=${sha}`).join('  ')}`)
+  if (new Set(shas.values()).size > 1) say('注意：两个远端不在同一个提交上，需要补推')
+
+  const latest = exec(cwd, 'npm', ['view', 'dsh-desktop-account-switcher', 'version', `--registry=${REGISTRY}`])
+  if (latest === null) say('npm 版本查询失败，可稍后手动复核')
+  else say(`npm 当前版本：${latest}${latest === version ? ' ✓' : `（期望 ${version}）`}`)
+  return shas
+}
+
+/**
+ * 组出这次发布的完整步骤。
+ *
+ * @param options - `cwd` 仓库根、`kind` 升版幅度、`otp` 六位动态码（可空）。
+ */
+function buildPlan({ cwd, kind, otp }) {
+  const info = repoInfo(cwd)
+  const toVersion = bumpVersion(info.version, kind)
+  if (toVersion === null) throw new Error(`读不出当前版本号：${info.version}`)
+  const hasGithub = info.remotes.includes('github')
+  const steps = [
+    { id: 'version', label: `版本 ${info.version} → ${toVersion}`, action: 'bump', value: toVersion },
+    { id: 'catalog', label: '更新目录源 catalog/market.json', action: 'catalog' },
+    {
+      id: 'commit',
+      label: `提交 release v${toVersion}`,
+      commands: [
+        { cmd: 'git', args: ['add', '-A'] },
+        { cmd: 'git', args: ['commit', '-m', `chore: release v${toVersion}`] }
+      ]
+    },
+    { id: 'origin', label: `推送 Gitee（origin/${info.branch}）`, commands: [{ cmd: 'git', args: ['push', 'origin', info.branch] }] }
+  ]
+  if (hasGithub) {
+    steps.push({
+      id: 'github',
+      label: `推送 GitHub（github/${info.branch}）`,
+      commands: [{ cmd: 'git', args: ['push', 'github', info.branch] }]
+    })
+  }
+  steps.push({
+    id: 'publish',
+    label: `发布 npm ${toVersion}`,
+    commands: [{ cmd: 'npm', args: ['publish', `--registry=${REGISTRY}`, ...(otp ? [`--otp=${otp}`] : [])] }]
+  })
+  steps.push({ id: 'verify', label: '校验远端与 npm 版本', action: 'verify', value: toVersion })
+  return { info, toVersion, steps, hasGithub }
+}
+
+/**
+ * 跑一个步骤。
+ *
+ * @param step - `buildPlan` 产出的步骤对象。
+ * @param context - `cwd`、`onLine(text)`、`onState(state)`、`track(child)`、`cancelled()`。
+ * @returns 退出码，0 为成功；被取消时返回 -2。
+ */
+async function runStep(step, context) {
+  const { cwd, onLine, onState, track, cancelled } = context
+  const notify = (state) => {
+    if (typeof onState === 'function') onState(state)
+  }
+  const stopped = () => typeof cancelled === 'function' && cancelled()
+  notify('running')
+
+  if (step.action === 'bump') {
+    writeVersion(cwd, step.value)
+    notify('done')
+    return 0
+  }
+
+  if (step.action === 'catalog') {
+    const changed = touchCatalog(cwd)
+    if (typeof onLine === 'function' && !changed) onLine('目录源日期已是今天，跳过改写')
+    notify('done')
+    return 0
+  }
+
+  if (step.action === 'verify') {
+    await verifyAll(cwd, { branch: context.branch, version: step.value, onLine })
+    if (stopped()) {
+      notify('skipped')
+      return -2
+    }
+    notify('done')
+    return 0
+  }
+
+  for (const command of step.commands) {
+    if (stopped()) {
+      notify('skipped')
+      return -2
+    }
+    const { child, finished } = startCommand({ cwd, cmd: command.cmd, args: command.args, onLine })
+    if (typeof track === 'function') track(child)
+    const code = await finished
+    if (code !== 0) {
+      notify('failed')
+      return code
+    }
+  }
+  notify('done')
+  return 0
+}
+
+/** 顺序跑完整个计划，遇到失败即停。 */
+async function runPlan(plan, context) {
+  let index = 0
+  for (const step of plan.steps) {
+    const code = await runStep(step, context)
+    if (code !== 0) return { ok: false, failed: step, index, code }
+    index += 1
+  }
+  return { ok: true, failed: null, index, code: 0 }
+}
+
+module.exports = {
+  REGISTRY,
+  KINDS,
+  repoInfo,
+  bumpVersion,
+  buildPlan,
+  runStep,
+  runPlan,
+  startCommand,
+  verifyAll
+}

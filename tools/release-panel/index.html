@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'" />
+  <title>DSH 插件发布器</title>
+  <style>
+    :root {
+      --bg: #10131a;
+      --panel: #171b24;
+      --panel-2: #1d222d;
+      --line: #262c38;
+      --text: #e6e9f0;
+      --muted: #8b93a5;
+      --accent: #3f7cff;
+      --ok: #2fa36b;
+      --warn: #d9a72c;
+      --bad: #e2554d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 20px 12px;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      user-select: none;
+      overflow: hidden;
+    }
+    header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+    header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+    header .pkg { color: var(--muted); font-size: 12px; }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+
+    .targets { display: flex; flex-wrap: wrap; gap: 8px; }
+    .target { display: flex; align-items: center; gap: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .dot.on { background: var(--ok); }
+    .dot.off { background: var(--bad); }
+
+    .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .row:first-child { margin-top: 0; }
+    .label { color: var(--muted); font-size: 12px; min-width: 56px; }
+
+    .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .seg button {
+      background: transparent; border: 0; color: var(--muted); padding: 5px 14px;
+      font: inherit; cursor: pointer;
+    }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button.active { background: var(--accent); color: #fff; }
+    .seg button:not(.active):hover { color: var(--text); background: var(--panel-2); }
+
+    .bump { color: var(--muted); font-size: 12px; }
+    .bump b { color: var(--text); font-weight: 600; }
+
+    input[type="text"] {
+      width: 118px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+      color: var(--text); padding: 6px 9px; font: inherit; letter-spacing: 2px;
+    }
+    input[type="text"]:focus { outline: none; border-color: var(--accent); }
+    .hint { color: var(--muted); font-size: 11.5px; }
+
+    button.primary {
+      margin-left: auto; background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+      padding: 7px 18px; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    button.primary:disabled { background: #2b3550; color: #7d879c; cursor: default; }
+    button.ghost {
+      background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+      padding: 6px 14px; font: inherit; cursor: pointer;
+    }
+    button.ghost:hover { border-color: #3a4354; }
+    button.ghost[hidden] { display: none; }
+
+    ol.steps { list-style: none; margin: 0; padding: 0; }
+    li.step { display: flex; gap: 9px; align-items: flex-start; padding: 5px 0; color: var(--muted); }
+    li.step .mark {
+      width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--line);
+      flex: 0 0 auto; margin-top: 2px; display: flex; align-items: center; justify-content: center;
+      font-size: 10px; line-height: 1;
+    }
+    li.step[data-state="running"] { color: var(--text); }
+    li.step[data-state="running"] .mark { border-color: var(--accent); border-top-color: transparent; animation: spin .9s linear infinite; }
+    li.step[data-state="done"] { color: #c3cbd9; }
+    li.step[data-state="done"] .mark { border-color: var(--ok); color: var(--ok); }
+    li.step[data-state="failed"] { color: var(--bad); }
+    li.step[data-state="failed"] .mark { border-color: var(--bad); color: var(--bad); }
+    li.step[data-state="skipped"] .mark { border-color: var(--warn); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .card.log-card { flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 10px; }
+    pre.log {
+      margin: 8px 0 0; flex: 1; min-height: 90px; overflow: auto; background: #0c0f15; border: 1px solid var(--line);
+      border-radius: 8px; padding: 9px 11px; font: 11.5px/1.55 Consolas, "Cascadia Mono", monospace;
+      color: #9aa4b8; white-space: pre-wrap; word-break: break-all; user-select: text;
+    }
+
+    footer { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+    #cwd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    #status { margin-left: auto; }
+    #status.ok { color: var(--ok); }
+    #status.bad { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>DSH 插件发布器</h1>
+    <span class="pkg" id="pkg">加载中…</span>
+  </header>
+  <div class="sub" id="repo"></div>
+
+  <div class="card">
+    <div class="targets" id="targets"></div>
+    <div class="row">
+      <span class="label">升版</span>
+      <div class="seg" id="kind">
+        <button data-kind="patch" class="active">patch</button>
+        <button data-kind="minor">minor</button>
+        <button data-kind="major">major</button>
+      </div>
+      <span class="bump" id="bump"></span>
+    </div>
+    <div class="row">
+      <span class="label">动态码</span>
+      <input type="text" id="otp" maxlength="6" inputmode="numeric" placeholder="6 位数字" />
+      <span class="hint">从验证器抄；留空则 npm 自行处理（可能失败）</span>
+      <button class="primary" id="go">开始发布</button>
+      <button class="ghost" id="cancel" hidden>取消</button>
+      <button class="ghost" id="retry" hidden>重试这一步</button>
+    </div>
+  </div>
+
+  <div class="card log-card">
+    <ol class="steps" id="steps"></ol>
+    <pre class="log" id="log">就绪。</pre>
+  </div>
+
+  <footer>
+    <span id="cwd"></span>
+    <span id="status"></span>
+  </footer>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

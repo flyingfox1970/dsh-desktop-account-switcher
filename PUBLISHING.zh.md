@@ -19,10 +19,12 @@ origin  git@gitee.com:flyingfox1970/dsh-desktop-account-switcher.git
 
 ## 零、速查（发一版只要这几步）
 
+双击桌面「DSH 发布器」→ 选 patch/minor/major → 填动态码 → 开始发布。等价命令行：
+
 ```powershell
 cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
 
-npm run release                      # 升版 + 提交 + 推 Gitee + 推 GitHub + npm publish
+npm run release                      # 升版 + 目录源 + 提交 + 推 Gitee + 推 GitHub + npm publish + 校验
 # 若 2FA 没被脚本带过去，补一次：
 npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 
@@ -31,7 +33,7 @@ git rev-parse origin/master github/master
 npm view dsh-desktop-account-switcher dist-tags --json --registry=https://registry.npmjs.org
 ```
 
-脚本哪一步失败，按第三节的对照表补做那一步即可，不要重复升版。
+面板或脚本哪一步失败，按第三节的对照表补做那一步即可，不要重复升版。面板还能直接「重试这一步」。
 
 ---
 
@@ -127,6 +129,21 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 
 ## 三、日常发版
 
+两种方式跑的是同一套步骤（实现在 `scripts/release-steps.cjs`），随便用哪种。
+
+### 方式 A：双击桌面「DSH 发布器」
+
+桌面快捷方式指向 `tools/release-panel/launch.cmd`，打开是一个小面板：
+
+1. 选升版幅度（patch / minor / major），面板会实时显示「1.6.3 → 1.6.4」；
+2. 在验证器里抄 6 位动态码填进去（留空也能跑，但 npm 多半会失败）；
+3. 点「开始发布」，七步状态逐个亮起，日志实时滚动；
+4. 任意一步失败会停在那里，点「重试这一步」只重跑失败的那一步，不会重复升版。
+
+面板复用本机已有的 Electron（优先仓库内 `node_modules/electron`，否则用 `C:\Users\flyin\Apps\TaskbarHub\node_modules\electron`）。两处都没有时执行 `npm i -D electron`。所有动作都在本机子进程里执行，不联网除 git / npm 本身。
+
+### 方式 B：命令行
+
 在项目目录执行一条命令：
 
 ```powershell
@@ -134,7 +151,7 @@ cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
 npm run release
 ```
 
-它依次做：升版本号（默认 patch）→ `git add -A` + 提交 → 推 `origin`（Gitee）→ 推 `github`（GitHub，未配置则跳过并提示）→ `npm publish`（官方 registry）→ 打印 `dist-tags` 校验结果。中途的令牌、动态码由 git / npm 自己弹提示。
+它依次做：升版本号（默认 patch）→ 更新目录源 `catalog/market.json` → `git add -A` + 提交 → 推 `origin`（Gitee）→ 推 `github`（GitHub，未配置则跳过）→ `npm publish`（官方 registry）→ 校验两个远端 sha 与 npm 版本。中途的令牌、动态码由 git / npm 自己弹提示。
 
 需要换升版幅度或带上动态码：
 
