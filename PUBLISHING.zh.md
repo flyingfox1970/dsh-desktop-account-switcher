@@ -1,13 +1,37 @@
-# 发布指南：Gitee 源码 + npm 包
+# 发布指南：GitHub + Gitee 源码 + npm 包
 
-这个项目用两个地方，分工不同：
+这个项目用三个地方，分工不同：
 
-| 位置 | 作用 |
-| --- | --- |
-| Gitee 仓库 | 源码、Issue、发行版附件（`.tgz`） |
-| npm | 真正的分发渠道，**DSH 插件市场按 npm 包检索** |
+| 位置 | 作用 | 远端名 |
+| --- | --- | --- |
+| GitHub | 源码主仓；插件市场收录**只认 GitHub 地址**；npm 的 `repository` 指回这里，下载量才能关联到卡片 | `github` |
+| Gitee | 国内镜像与源码备份；可放发行版 `.tgz` 附件供手工安装 | `origin` |
+| npm | 真正的分发渠道，**DSH 插件市场按 npm 包检索** | — |
 
-所以「发布插件作品」= 推 Gitee（源码）+ `npm publish`（上架）。只推 Gitee 市场里搜不到。
+所以「发布插件作品」= 推 Gitee + 推 GitHub + `npm publish`。只推仓库不上 npm，市场里搜不到；只上 npm 不推 GitHub，卡片关联不到仓库。
+
+两个远端保存同一个提交，`git remote -v` 应能看到：
+
+```
+github  git@github.com:flyingfox1970/dsh-desktop-account-switcher.git
+origin  git@gitee.com:flyingfox1970/dsh-desktop-account-switcher.git
+```
+
+## 零、速查（发一版只要这几步）
+
+```powershell
+cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
+
+npm run release                      # 升版 + 提交 + 推 Gitee + 推 GitHub + npm publish
+# 若 2FA 没被脚本带过去，补一次：
+npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
+
+# 校验
+git rev-parse origin/master github/master
+npm view dsh-desktop-account-switcher dist-tags --json --registry=https://registry.npmjs.org
+```
+
+脚本哪一步失败，按第三节的对照表补做那一步即可，不要重复升版。
 
 ---
 
@@ -35,6 +59,30 @@
 
    验证：`ssh -i $HOME\.ssh\gitee_ed25519 -T git@gitee.com`，看到 `Hi flyingfox1970! You've successfully authenticated` 即成功，之后 `git push` 不再问密码。
 
+### GitHub
+
+1. 仓库已建：<https://github.com/flyingfox1970/dsh-desktop-account-switcher>。
+2. 配 SSH（免用户名口令）并注册远端（只需一次）：
+
+   ```powershell
+   ssh-keygen -t ed25519 -C "flyingfox1970@126.com" -f $HOME\.ssh\github_ed25519 -N '""'
+   Get-Content $HOME\.ssh\github_ed25519.pub     # 整行贴到 https://github.com/settings/keys
+   ssh -i $HOME\.ssh\github_ed25519 -T git@github.com   # 看到 "Hi flyingfox1970!" 即成功
+
+   git remote add github git@github.com:flyingfox1970/dsh-desktop-account-switcher.git
+   git config core.sshCommand "ssh -i C:/Users/flyin/.ssh/github_ed25519 -o IdentitiesOnly=yes"
+   ```
+
+   > `core.sshCommand` 只能有一个值，同时配了 Gitee 和 GitHub 两把私钥时，用 `~/.ssh/config` 按 Host 分流更稳：
+   > ```
+   > Host github.com
+   >   IdentityFile ~/.ssh/github_ed25519
+   > Host gitee.com
+   >   IdentityFile ~/.ssh/gitee_ed25519
+   > ```
+
+3. 推一次建立跟踪关系：`git push -u github master`。
+
 ### npm
 
 1. 在 <https://www.npmjs.com/signup> 注册并完成邮箱验证。
@@ -59,10 +107,12 @@ git add -A
 git commit -m "feat: 首次发布"
 
 # 3. 关联远端（只需一次；已存在则跳过）
-git remote add origin https://gitee.com/flyingfox1970/dsh-desktop-account-switcher.git
+git remote add origin git@gitee.com:flyingfox1970/dsh-desktop-account-switcher.git
+git remote add github git@github.com:flyingfox1970/dsh-desktop-account-switcher.git
 
-# 4. 推送（用户名填 Gitee 用户名，密码填私人令牌）
+# 4. 推送（SSH 方式直接过；HTTPS 方式：用户名 + 私人令牌）
 git push -u origin master
+git push -u github master
 
 # 5. 登录 npm（用户名 → 密码 → 邮箱 → 动态码）
 npm login --auth-type=legacy --registry=https://registry.npmjs.org
@@ -77,18 +127,19 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 
 ## 三、日常发版
 
-一条命令搞定：
+在项目目录执行一条命令：
 
 ```powershell
+cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
 npm run release
 ```
 
-它依次做：升版本号（默认 patch）→ 提交 → 推 Gitee → 发布 npm → 打出版本校验结果。中途的令牌、动态码由 git / npm 自己弹提示。
+它依次做：升版本号（默认 patch）→ `git add -A` + 提交 → 推 `origin`（Gitee）→ 推 `github`（GitHub，未配置则跳过并提示）→ `npm publish`（官方 registry）→ 打印 `dist-tags` 校验结果。中途的令牌、动态码由 git / npm 自己弹提示。
 
 需要换升版幅度或带上动态码：
 
 ```powershell
-npm run release -- minor          # 1.6.1 → 1.7.0
+npm run release -- minor          # 1.6.3 → 1.7.0
 npm run release -- major          # 2.0.0
 npm run release -- --otp=123456   # 顺手带动态码
 npm run release -- --dry-run      # 只看计划，不动任何东西
@@ -100,8 +151,9 @@ npm run release -- --dry-run      # 只看计划，不动任何东西
 
 | 卡在哪 | 现状 | 怎么办 |
 | --- | --- | --- |
-| `git push` 失败 | 版本号与提交已在本地 | 补推：`git push`，再单独跑 `npm publish --registry=https://registry.npmjs.org` |
-| `npm publish` 失败 | 提交已推上去，版本未发布 | 直接重跑 `npm publish ...`；同一版本号仍可发布，不必再升版 |
+| 推 Gitee 失败 | 版本号与提交已在本地，GitHub 未推 | 补推 `git push origin master`，再单独 `npm publish --registry=https://registry.npmjs.org` |
+| 推 GitHub 失败 | Gitee 已推成功，npm 未发布 | 补推 `git push github master`，之后照常 `npm publish ...` |
+| `npm publish` 失败 | 两个远端都已推上去，版本未发布 | 直接重跑 `npm publish ...`；同一版本号仍可发布，不必再升版 |
 | 需要改代码重发 | 该版本号可能已被占用 | 改完再跑一次 `npm run release`（自动升到下一个版本） |
 
 不想用脚本时，等价的原始命令：
@@ -109,12 +161,14 @@ npm run release -- --dry-run      # 只看计划，不动任何东西
 ```powershell
 cd "C:\Users\flyin\Documents\Trae-CN\temp_20270101_01\dsh-account-switcher"
 
-npm version patch          # 升版本号：1.6.0 → 1.6.1（改成 minor/major 按需）
+npm version patch                                   # 1.6.3 → 1.6.4（minor/major 按需）
 git add -A
-git commit -m "chore: release v1.6.1"
-git push
+git commit -m "chore: release v1.6.4"
+git push origin master                              # Gitee
+git push github master                              # GitHub
 
 npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
+npm view dsh-desktop-account-switcher dist-tags --json --registry=https://registry.npmjs.org
 ```
 
 **同一个版本号不能重复发布**，这是 npm 的硬规则。每次发布前必须先升版本号。
@@ -124,6 +178,9 @@ npm publish --registry=https://registry.npmjs.org --otp=你的6位动态码
 ## 四、发布后校验
 
 ```powershell
+# 两个远端应是同一个提交
+git fetch --all --quiet; git rev-parse origin/master github/master
+
 # 版本号与 latest 标签
 npm view dsh-desktop-account-switcher dist-tags --json --registry=https://registry.npmjs.org
 
@@ -147,6 +204,9 @@ DSH 插件市场有索引缓存，刚发布后搜不到属正常，等一段时�
 | `Two-factor authentication (2FA) is enabled ... use a personal access token` + `403` | Gitee 推送的密码填的是登录密码 | 密码处填私人令牌 |
 | `git push` **静默**返回 403、**根本不弹密码框** | Gitee 对匿名推送直接回 403（不是 401），Git 收不到「需要认证」信号，永远不提示 | 强制绕过凭据助手：`git -c credential.helper= push`；或改用 SSH |
 | `Permission denied (publickey)` | 公钥没加到 Gitee，或私钥路径不对 | 上传 `~/.ssh/gitee_ed25519.pub`，并用 `git config core.sshCommand "ssh -i <私钥绝对路径> -o IdentitiesOnly=yes"` 指定私钥 |
+| `git push github` 报 `Permission denied (publickey)` | GitHub 还没配 SSH 公钥，或 `core.sshCommand` 只指了 Gitee 那把私钥 | 上传 `github_ed25519.pub`；两把私钥共存时改用 `~/.ssh/config` 按 Host 分流 |
+| `fatal: 'github' does not appear to be a git repository` | 没添加 GitHub 远端 | `git remote add github git@github.com:flyingfox1970/dsh-desktop-account-switcher.git` |
+| `ssh: connect to host github.com port 22: Connection timed out` | 网络到 GitHub 不可达（国内常见） | 稍后重试；或改用 443：`Host github.com` 下加 `Port 443` 并配 `ssh.github.com` |
 | `error: remote origin already exists` | 远端已添加过 | 忽略；要改地址用 `git remote set-url origin <url>` |
 | `ENOENT ... package.json` | 跑命令的目录不对（常见于停在 `C:\WINDOWS\system32`） | `cd` 到项目目录再执行 |
 | `403 Forbidden - PUT ... Two-factor authentication or granular access token ... required` | 发布没带动态码 | 命令加 `--otp=当前6位码` |
@@ -202,7 +262,7 @@ Gitee 仓库页 → 「发行版」→ 新建发行版 → 版本号 `v<版本>`
 
 ### 一个容易漏的关联
 
-列出条目后，想让 npm 下载量关联到卡片上，已发布包的 `package.json` **`repository` 必须指回被收录的那个仓库**。本项目现在指向 Gitee，所以改到 GitHub 收录时要同步改 `repository` 并重新发版（不影响安装，只影响下载量展示）。
+列出条目后，想让 npm 下载量关联到卡片上，已发布包的 `package.json` **`repository` 必须指回被收录的那个仓库**。本项目已指向 GitHub（`git+https://github.com/flyingfox1970/dsh-desktop-account-switcher.git`），`homepage` 同址；改动这两个字段后要重新发版才生效（不影响安装，只影响下载量展示）。
 
 ### 不等收录也能装
 

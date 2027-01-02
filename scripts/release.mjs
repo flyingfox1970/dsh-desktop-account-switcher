@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 一键发版：升版本号 → 提交 → 推 Gitee → 发布 npm → 校验。
+// 一键发版：升版本号 → 提交 → 推 Gitee → 推 GitHub → 发布 npm → 校验。
 //
 // 用法：
 //   npm run release                  升 patch（1.6.0 → 1.6.1）
@@ -71,6 +71,11 @@ try {
   fail('没有配置 origin 远端，先执行：git remote add origin <仓库地址>')
 }
 
+/** 两个远端各自的作用：Gitee 是主推送，GitHub 供插件市场收录与下载量关联。 */
+const remotes = capture('git', ['remote']).split(/\s+/).filter(Boolean)
+const hasGithub = remotes.includes('github')
+const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
+
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 const currentVersion = pkg.version
 const nextVersion = bumpVersion(currentVersion, kind)
@@ -78,7 +83,12 @@ const nextVersion = bumpVersion(currentVersion, kind)
 const dirty = capture('git', ['status', '--porcelain']) !== ''
 
 say(`准备发布 ${pkg.name} ${currentVersion} → ${nextVersion}（${kind}）`)
-console.log(`  仓库：${remote}`)
+console.log(`  Gitee（origin）：${remote}`)
+if (hasGithub) {
+  console.log(`  GitHub（github）：${capture('git', ['remote', 'get-url', 'github'])}`)
+} else {
+  console.log('  GitHub：未配置该远端，本次只推 Gitee')
+}
 console.log(`  登记：${REGISTRY}`)
 console.log(`  改动：${dirty ? '有未提交改动，将一并提交' : '工作区干净'}`)
 
@@ -86,9 +96,10 @@ if (dryRun) {
   say('dry-run：只打印计划，未做任何改动')
   console.log(`  1. 把 package.json 版本改为 ${nextVersion}`)
   console.log(`  2. git add -A && git commit -m "chore: release v${nextVersion}"`)
-  console.log('  3. git push')
-  console.log(`  4. npm publish --registry=${REGISTRY}${passthrough.length > 0 ? ' ' + passthrough.join(' ') : ''}`)
-  console.log('  5. 校验 dist-tags')
+  console.log(`  3. git push origin ${branch}`)
+  if (hasGithub) console.log(`  4. git push github ${branch}`)
+  console.log(`  ${hasGithub ? 5 : 4}. npm publish --registry=${REGISTRY}${passthrough.length > 0 ? ' ' + passthrough.join(' ') : ''}`)
+  console.log(`  ${hasGithub ? 6 : 5}. 校验 dist-tags`)
   process.exit(0)
 }
 
@@ -108,13 +119,25 @@ rmSync(messageFile, { force: true })
 /* ---------- 推送 ---------- */
 
 say('推送到 Gitee（SSH 方式无需输入；HTTPS 方式需要用户名 + 私人令牌）')
-const pushed = spawnSync('git', ['push'], { stdio: 'inherit', shell: process.platform === 'win32' })
+const pushed = spawnSync('git', ['push', 'origin', branch], { stdio: 'inherit', shell: process.platform === 'win32' })
 if (pushed.status !== 0) {
   fail(
     '推送失败。常见两种原因：\n' +
       '  · 报 403 且不弹密码框 —— Gitee 对匿名推送直接拒绝，改用：git -c credential.helper= push（然后输入令牌）\n' +
       '  · 报 Permission denied (publickey) —— 公钥还没加到 Gitee，或私钥路径不对，见 PUBLISHING.zh.md'
   )
+}
+
+if (hasGithub) {
+  say('推送到 GitHub（同一个提交，两个远端保持一致）')
+  const gh = spawnSync('git', ['push', 'github', branch], { stdio: 'inherit', shell: process.platform === 'win32' })
+  if (gh.status !== 0) {
+    fail(
+      'GitHub 推送失败（Gitee 已推成功）。常见原因：\n' +
+        '  · Permission denied (publickey) —— GitHub 尚未配置 SSH 公钥，见 PUBLISHING.zh.md\n' +
+        '  · 网络不可达 —— 稍后补推：git push github ' + branch
+    )
+  }
 }
 
 /* ---------- 发布 ---------- */
@@ -127,4 +150,4 @@ run('npm', ['publish', `--registry=${REGISTRY}`, ...passthrough])
 say('校验 registry 上的版本')
 run('npm', ['view', pkg.name, 'dist-tags', '--json', `--registry=${REGISTRY}`])
 
-console.log(`\n✓ ${pkg.name}@${nextVersion} 已发布`)
+console.log(`\n✓ ${pkg.name}@${nextVersion} 已发布${hasGithub ? '（Gitee + GitHub 已同步）' : ''}`)
